@@ -277,6 +277,10 @@ class ConfigService:
         """Check if API key authentication is enabled via feature toggle."""
         return os.getenv("API_KEY_AUTH_ENABLED", "false").lower() == "true"
 
+    def is_agent_chat_enabled(self) -> bool:
+        """Chat with knowledge documents through an agent with a search tool."""
+        return os.getenv("AGENT_CHAT_ENABLED", "false").lower() == "true"
+
     def load_sandbox_provider(self) -> str:
         """Load the configured sandbox provider, defaulting to 'e2b'."""
         env_provider = os.environ.get("SANDBOX_PROVIDER")

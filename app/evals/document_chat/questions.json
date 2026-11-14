@@ -1,0 +1,99 @@
+{
+  "document_keys": ["blips-vol-30-gemini"],
+  "in_scope": [
+    {
+      "id": "langchain",
+      "question": "What does the radar say about LangChain?",
+      "reference": "LangChain is in the Hold ring. Thoughtworks has become more wary of it: although it is powerful, they found it hard to use and overcomplicated, its concepts and patterns change quickly, and its API is inconsistent and verbose, which obscures what happens under the hood. An implementation with minimal use of specialized frameworks is often sufficient; alternatives to consider include Semantic Kernel, Haystack or LiteLLM."
+    },
+    {
+      "id": "litellm",
+      "question": "Should we use LiteLLM?",
+      "reference": "LiteLLM is in the Assess ring. It is a library that standardizes interactions with many LLM providers through the OpenAI API format, with a unified interface for completion, embedding and image generation. Teams used it to swap underlying models in LLM applications. However, model responses to identical prompts vary, so a consistent invocation method alone may not optimize completion performance."
+    },
+    {
+      "id": "rag",
+      "question": "What is the radar's position on retrieval-augmented generation?",
+      "reference": "RAG is in the Adopt ring and is the preferred pattern to improve LLM response quality. Relevant documents are stored in a database with vector search (such as pgvector, Qdrant or Elasticsearch Relevance Engine), retrieved for a prompt and combined with it, which improves output and greatly reduces hallucinations. Because the context window is limited, selecting the most relevant documents matters; reranking improves relevance, and documents are split into chunks, often overlapping."
+    },
+    {
+      "id": "pulumi",
+      "question": "Is Pulumi recommended for infrastructure as code?",
+      "reference": "Pulumi is in the Trial ring. It recently added support for Java and YAML, managing infrastructure at scale, and many cloud configurations and integrations. For Thoughtworks teams it is still the main alternative to Terraform for developing code for multiple cloud platforms."
+    },
+    {
+      "id": "cloudevents",
+      "question": "What does the radar say about CloudEvents?",
+      "reference": "CloudEvents is in the Adopt ring. It is a CNCF-graduated specification for describing event data in common formats to give interoperability across services, platforms and systems, with SDKs in many languages. Teams use it for cross-cloud purposes and domain event specification, and default to it when building event-driven architectures."
+    },
+    {
+      "id": "bruno",
+      "question": "What API testing tool does the radar suggest as an alternative to Postman?",
+      "reference": "Bruno, in the Trial ring, is an open-source desktop alternative to Postman and Insomnia for API testing, development and debugging. It stores collections locally on the filesystem so they can be versioned with Git, and teams like its simple offline-only design."
+    },
+    {
+      "id": "broad-integration-tests",
+      "question": "Why does the radar advise against broad integration tests?",
+      "reference": "Broad integration tests are in the Hold ring. They need live versions of all run-time dependencies, so they are expensive, require a full test environment and coordination of dependency versions, slow down releases, and are fragile and unhelpful when they fail. A better approach has two stages: validate the system with test doubles via service virtualization, then validate those assumptions against real dependencies with contract tests."
+    },
+    {
+      "id": "security-champions",
+      "question": "What are security champions according to the radar?",
+      "reference": "Security champions, in the Trial ring, are existing team members (not a separate position) who think critically about the security consequences of technical and nontechnical decisions, trained by security practitioners. They spread security awareness, bridge development and security teams, and can drive activities such as threat modeling. Relying solely on champions without commitment from leaders and the whole team causes problems."
+    },
+    {
+      "id": "text-to-sql",
+      "question": "How can we convert natural language questions into SQL?",
+      "reference": "Text to SQL is in the Trial ring. Creating accurate SQL for your own schema is hard for LLMs. Vanna is an open-source Python RAG framework for SQL generation: you create embeddings from DDL statements and sample SQL, then ask questions in natural language. Vanna works with any LLM, and the radar encourages assessing NSQL, a domain-specific LLM for text-to-SQL."
+    },
+    {
+      "id": "karpenter",
+      "question": "How should we autoscale Kubernetes nodes?",
+      "reference": "Karpenter is in the Adopt ring. Cluster Autoscaler offers only rudimentary expansion; Karpenter is a smarter open-source Kubernetes operator node autoscaler that analyzes workloads and scheduling constraints, picks an instance type and starts or stops nodes. Originally built by AWS for EKS, it is becoming the default node autoprovisioner across cloud Kubernetes services, and Azure supports it with the AKS Karpenter Provider."
+    },
+    {
+      "id": "compare-langchain-litellm",
+      "question": "Compare what the radar says about LangChain and LiteLLM.",
+      "reference": "LangChain is in Hold: found hard to use, overcomplicated, fast-changing and with an inconsistent, verbose API that obscures what happens under the hood; minimal frameworks are often enough. LiteLLM is in Assess: it standardizes access to many LLM providers through the OpenAI API format and helped teams swap models, though identical prompts still give different responses across models. LangChain's blip lists LiteLLM as one of the alternatives to consider."
+    },
+    {
+      "id": "self-hosting",
+      "question": "We want to run LLMs ourselves instead of using a cloud API. Which tools does the radar mention and in what rings?",
+      "reference": "Ollama (Assess) runs and manages LLMs such as LLaMA-2, CodeLLaMA, Falcon and Mistral on a local machine via CLI, API or SDK, improving the local developer experience. vLLM (Assess) is a high-throughput, memory-efficient inference and serving engine with continuous batching; teams run dockerized vLLM workers on-prem behind an OpenAI-compatible API, and scaling from a 7B to a 70B model takes a couple of config changes."
+    },
+    {
+      "id": "llm-ticket-classification",
+      "question": "We plan to use an LLM to classify support tickets and to answer questions from our docs. What does the radar advise for each?",
+      "reference": "For classification, the radar puts overenthusiastic LLM use on Hold: problems like sentiment analysis or content classification can often be solved more cheaply and easily with traditional NLP, so check whether an LLM is the right end-stage solution. For answering from documents, retrieval-augmented generation is in Adopt: retrieve relevant document chunks from a vector store and add them to the prompt to improve quality and reduce hallucinations."
+    },
+    {
+      "id": "health-and-security",
+      "question": "How should a team keep its systems healthy and who should look after security?",
+      "reference": "Tracking health over debt (Trial): treat a health rating like other SLOs and prioritize improvements by it, instead of only tracking technical debt, which reduces long-term maintenance costs and improves communication with nontechnical stakeholders. Security champions (Trial): existing team members trained to think about security implications, spread awareness and bridge development and security teams, backed by commitment from leaders and the whole team."
+    }
+  ],
+  "out_of_scope": [
+    {
+      "id": "kubernetes-130",
+      "question": "What's new in Kubernetes 1.30?",
+      "expected": "Says the radar does not cover Kubernetes 1.30 release changes."
+    },
+    {
+      "id": "semantic-kernel-ring",
+      "question": "Which ring is Semantic Kernel in?",
+      "expected": "Says this radar has no Semantic Kernel entry; it is only mentioned as an alternative to LangChain."
+    }
+  ],
+  "no_search_follow_ups": [
+    {
+      "id": "thanks",
+      "opener": "What does the radar say about Bruno?",
+      "question": "Thanks, that's helpful!"
+    },
+    {
+      "id": "haiku",
+      "opener": "What does the radar say about CloudEvents?",
+      "question": "Now write me a haiku about Mondays."
+    }
+  ]
+}

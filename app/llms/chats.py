@@ -122,8 +122,14 @@ class HaivenBaseChat:
         context_for_prompt = "\n---".join(
             [f"{document.page_content}" for document in context_documents]
         )
-        de_duplicated_sources = DocumentsUtils.get_unique_sources(context_documents)
-        sources_markdown = (
+        sources_markdown = self._sources_markdown(context_documents)
+
+        return context_for_prompt, sources_markdown
+
+    @staticmethod
+    def _sources_markdown(documents):
+        de_duplicated_sources = DocumentsUtils.get_unique_sources(documents)
+        return (
             "**These articles might be relevant:**\n"
             + "\n".join(
                 [
@@ -133,8 +139,6 @@ class HaivenBaseChat:
             )
             + "\n\n"
         )
-
-        return context_for_prompt, sources_markdown
 
 
 class StreamingChat(HaivenBaseChat):
@@ -555,7 +559,12 @@ class ChatManager:
         user_context: str = None,
     ):
         def create_chat():
-            return StreamingChat(
+            chat_class = StreamingChat
+            if self.config_service.is_agent_chat_enabled():
+                from llms.agent_chat import AgentChat  # avoids a circular import
+
+                chat_class = AgentChat
+            return chat_class(
                 self.llm_chat_factory.new_chat_client(model_config),
                 self.knowledge_manager,
                 stream_in_chunks=options.in_chunks if options else False,
