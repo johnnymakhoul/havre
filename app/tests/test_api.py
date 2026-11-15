@@ -1222,7 +1222,7 @@ class TestApi(unittest.TestCase):
 
         # Create a mock prompt with grounded=True
         mock_prompt = MagicMock()
-        mock_prompt.metadata = {"grounded": True}
+        mock_prompt.metadata = {"grounded": True, "skills": ["method/adr-writing"]}
         mock_prompt_list.get.return_value = mock_prompt
 
         # Setup the API with a default model config that we can recognize
@@ -1268,6 +1268,8 @@ class TestApi(unittest.TestCase):
         self.assertIs(call_kwargs["model_config"], default_model_config)
         self.assertTrue(call_kwargs["options"].web_search)
         self.assertEqual(call_kwargs["options"].prompt_id, "grounded-prompt-id")
+        # The prompt's skills travel the same way.
+        self.assertEqual(call_kwargs["options"].skills, ["method/adr-writing"])
 
     def test_download_restricted_prompt_returns_403(self):
         """Test that downloading a restricted prompt returns 403 Forbidden"""

@@ -255,6 +255,17 @@ def test_with_agents_on_every_chat_is_an_agent_on_the_configured_model(
     assert chat.chat_client.model_config is GEMINI
 
 
+@pytest.mark.parametrize("method", ["streaming_chat", "json_chat"])
+def test_agents_get_the_prompts_skills(method):
+    options = ChatOptions(skills=["method/adr-writing"])
+
+    _, with_skills = getattr(manager(), method)(GEMINI, options=options)
+    _, without = getattr(manager(), method)(GEMINI, options=ChatOptions())
+
+    assert with_skills.skills == ["method/adr-writing"]
+    assert without.skills == []
+
+
 @pytest.mark.parametrize(
     "method, legacy_class",
     [("streaming_chat", StreamingChat), ("json_chat", JSONChat)],

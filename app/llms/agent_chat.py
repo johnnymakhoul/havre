@@ -16,9 +16,10 @@ DEFAULT_REQUEST = (
 class AgentChat(AgentTurns, StreamingChat):
     """Same interface and output as StreamingChat; each turn runs as an agent."""
 
-    def __init__(self, *args, web_search: bool = False, **kwargs):
+    def __init__(self, *args, web_search: bool = False, skills=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.web_search = web_search
+        self.skills = list(skills or [])
 
     def run(self, message: str, user_query: str = None):
         try:

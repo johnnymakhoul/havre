@@ -38,6 +38,7 @@ class AgentChatManager(ChatManager):
                 contexts=contexts,
                 user_context=user_context,
                 web_search=bool(options and options.web_search),
+                skills=options.skills if options else [],
             )
 
         return self._session(create_chat, session_id, options, "streaming")
@@ -57,6 +58,7 @@ class AgentChatManager(ChatManager):
                 contexts=contexts,
                 user_context=user_context,
                 web_search=bool(options and options.web_search),
+                skills=options.skills if options else [],
             )
 
         return self._session(create_chat, session_id, options, "json")

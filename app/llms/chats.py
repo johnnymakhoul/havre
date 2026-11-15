@@ -531,6 +531,7 @@ class ChatOptions(BaseModel):
     user_identifier: str = None
     prompt_id: Optional[str] = None  # the prompt that started the session, if any
     web_search: bool = False  # the prompt is grounded: it needs current web information
+    skills: List[str] = []  # the prompt's skill folders (agents only)
 
 
 # Legacy grounding: without agents, grounded prompts are sent to Perplexity.

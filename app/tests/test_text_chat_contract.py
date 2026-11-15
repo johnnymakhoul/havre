@@ -164,12 +164,30 @@ def test_mock_mode_returns_the_legacy_mock_json_for_json_requests():
 # --- Request building (shared by /api/prompt and, later, the pipeline) --------------
 
 
-def prompt_lists(json_output=False, grounded=False):
+def prompt_lists(json_output=False, grounded=False, **frontmatter):
     prompts = MagicMock()
     prompts.render_prompt.return_value = ("rendered prompt", None)
     prompts.produces_json_output.return_value = json_output
-    prompts.get.return_value = MagicMock(metadata={"grounded": grounded})
+    prompts.get.return_value = MagicMock(metadata={"grounded": grounded, **frontmatter})
     return prompts
+
+
+@pytest.mark.parametrize(
+    "frontmatter, skills",
+    [
+        ({}, []),
+        ({"skills": ["method/adr-writing", "stack/kafka"]}, ["method/adr-writing", "stack/kafka"]),
+        ({"skills": "method/adr-writing"}, ["method/adr-writing"]),
+    ],
+)
+def test_request_carries_the_prompts_skills(frontmatter, skills):
+    request = build_prompt_request(prompt_lists(**frontmatter), prompt_lists(), "adr-cards", "x")
+
+    assert request.skills == skills
+
+
+def test_request_without_prompt_has_no_skills():
+    assert build_prompt_request(prompt_lists(), prompt_lists(), None, "hello").skills == []
 
 
 def test_request_without_prompt_sends_the_user_input_as_text():

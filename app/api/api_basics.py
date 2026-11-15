@@ -93,6 +93,7 @@ class HaivenBaseApi:
         model_config=None,
         userContext=None,
         web_search=False,
+        skills=None,
     ):
         """Stream JSON chat with simplified event handling"""
         try:
@@ -130,6 +131,7 @@ class HaivenBaseApi:
                     category=chat_category,
                     prompt_id=prompt_id,
                     web_search=web_search,
+                    skills=skills or [],
                 ),
                 contexts=contexts or [],
                 user_context=userContext,
@@ -188,6 +190,7 @@ class HaivenBaseApi:
         userContext=None,
         model_config=None,
         web_search=False,
+        skills=None,
     ):
         """Stream text chat with simplified event handling"""
         try:
@@ -235,6 +238,7 @@ class HaivenBaseApi:
                     category=chat_category,
                     prompt_id=prompt_id,
                     web_search=web_search,
+                    skills=skills or [],
                 ),
                 contexts=contexts or [],
                 user_context=userContext,
@@ -423,6 +427,7 @@ class ApiBasics(HaivenBaseApi):
                     document_keys=prompt_data.document,
                     prompt_id=prompt_request.prompt_id,
                     web_search=prompt_request.web_search,
+                    skills=prompt_request.skills,
                     user_identifier=self.get_hashed_user_id(request),
                     contexts=prompt_data.contexts,
                     userContext=prompt_data.userContext,

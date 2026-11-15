@@ -4,8 +4,8 @@
 Shared by the /api/prompt route and (later) the workflow pipeline, so a prompt
 runs the same way whoever starts it.
 """
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import List, Optional
 
 
 @dataclass
@@ -14,6 +14,8 @@ class PromptRequest:
     json_output: bool  # cards (JSON) or text
     web_search: bool  # the prompt is grounded
     prompt_id: Optional[str] = None
+    # skill folders, relative to the knowledge pack's skills/ (e.g. method/adr-writing)
+    skills: List[str] = field(default_factory=list)
 
 
 def build_prompt_request(
@@ -30,4 +32,13 @@ def build_prompt_request(
         json_output=json or prompts.produces_json_output(prompt_id),
         web_search=bool(prompt and prompt.metadata.get("grounded", True)),
         prompt_id=prompt_id,
+        skills=_skills_of(prompt),
     )
+
+
+def _skills_of(prompt) -> List[str]:
+    """The prompt's `skills:` frontmatter, as a list (one name or a list)."""
+    skills = prompt.metadata.get("skills") if prompt else None
+    if isinstance(skills, str):
+        skills = [skills]
+    return [str(skill).strip() for skill in skills or [] if str(skill).strip()]

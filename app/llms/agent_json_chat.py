@@ -12,9 +12,10 @@ class AgentJSONChat(AgentTurns, JSONChat):
 
     trace_name = "generate-cards"
 
-    def __init__(self, *args, web_search: bool = False, **kwargs):
+    def __init__(self, *args, web_search: bool = False, skills=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.web_search = web_search
+        self.skills = list(skills or [])
 
     def run(self, message: str):
         try:

@@ -3,7 +3,7 @@
 
 Layers (callers only differ in the last one):
   1. what the agent gets   -> AgentTurns._agent_turn: instructions + tools for this turn
-  2. the agent and model   -> build_agent(...) (a deep agent with the pack's skills),
+  2. the agent and model   -> build_agent(...) (a deep agent with the prompt's skills),
                               new_chat_model(model_config)
   3. the loop              -> run_agent(...): streams ChatEvents, collects usage
   4. delivery              -> adapters (AgentChat, AgentJSONChat, later the pipeline)
@@ -11,10 +11,10 @@ Layers (callers only differ in the last one):
 """
 import os
 from dataclasses import dataclass, field
-from typing import Dict, Iterator, List, Optional
+from typing import Dict, Iterator, List, Optional, Sequence
 
 from deepagents import create_deep_agent
-from deepagents.backends import CompositeBackend, FilesystemBackend, StateBackend
+from deepagents.backends.utils import create_file_data
 from deepagents.middleware.filesystem import FilesystemPermission
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
@@ -78,12 +78,13 @@ def is_top_level(metadata) -> bool:
 
 
 def run_agent(
-    agent, messages, context: TurnContext, limit: int, callbacks=None
+    agent, messages, context: TurnContext, limit: int, callbacks=None, files=None
 ) -> Iterator[ChatEvent]:
     """Stream the agent's final answer as content events; record usage in context.
-    callbacks (e.g. the tracing handler) see every model and tool call."""
+    callbacks (e.g. the tracing handler) see every model and tool call; files
+    (e.g. skill_files(...)) are the agent's files at the start of the turn."""
     for token, metadata in agent.stream(
-        {"messages": messages},
+        {"messages": messages, **({"files": files} if files else {})},
         stream_mode="messages",
         config={
             "recursion_limit": limit,
@@ -105,27 +106,24 @@ def run_agent(
 
 
 SKILLS_ROUTE = "/skills/"
+MAX_SKILL_FILE_BYTES = 1_000_000
 
 
-def build_agent(model, tools, system_prompt: str, skills_dir: Optional[str] = None):
+def build_agent(model, tools, system_prompt: str, skill_dirs: Sequence[str] = ()):
     """Every Haiven agent is a deep agent: Haiven's tools and instructions on top of
     the built-in planning, file and sub-agent tools. Files live in the agent's state
     for the turn, so nothing is written to disk.
 
-    With a skills_dir, its skills (<skills_dir>/<name>/SKILL.md) are offered to the
-    agent: only names and descriptions go in the prompt, and the agent reads a
-    skill with read_file when a task needs it. /skills/ is read-only."""
-    if not skills_dir:
+    With skill_dirs, the agent is offered those skills and no others: only their
+    names and descriptions go in the prompt, and the agent reads a skill with
+    read_file when the task needs it. Run the agent with
+    files=skill_files(skill_dirs) so the skills are there; /skills/ is read-only."""
+    if not skill_dirs:
         return create_deep_agent(model=model, tools=tools, system_prompt=system_prompt)
-    backend = CompositeBackend(
-        default=StateBackend(),
-        routes={SKILLS_ROUTE: FilesystemBackend(root_dir=skills_dir, virtual_mode=True)},
-    )
     return create_deep_agent(
         model=model,
         tools=tools,
         system_prompt=system_prompt,
-        backend=backend,
         skills=[SKILLS_ROUTE],
         permissions=[
             FilesystemPermission(
@@ -133,6 +131,44 @@ def build_agent(model, tools, system_prompt: str, skills_dir: Optional[str] = No
             )
         ],
     )
+
+
+def skill_files(skill_dirs: Sequence[str]) -> Dict[str, dict]:
+    """The agent's starting files for these skills: each skill folder (SKILL.md and
+    its text files) at /skills/<folder name>/."""
+    files = {}
+    for skill_dir in skill_dirs:
+        name = os.path.basename(os.path.normpath(skill_dir))
+        for folder, _, filenames in os.walk(skill_dir):
+            for filename in filenames:
+                path = os.path.join(folder, filename)
+                if os.path.getsize(path) > MAX_SKILL_FILE_BYTES:
+                    continue
+                try:
+                    with open(path, encoding="utf-8") as file:
+                        content = file.read()
+                except (UnicodeDecodeError, OSError):
+                    continue  # binary or unreadable: not for the agent
+                relative = os.path.relpath(path, skill_dir).replace(os.sep, "/")
+                files[f"{SKILLS_ROUTE}{name}/{relative}"] = create_file_data(content)
+    return files
+
+
+def skill_folders(skills_dir: Optional[str], names: Sequence[str]) -> List[str]:
+    """Resolve skill names (relative to the pack's skills/, e.g. method/adr-writing)
+    to folders. Names outside skills/ or without a SKILL.md are skipped."""
+    if not skills_dir:
+        return []
+    root = os.path.realpath(skills_dir)
+    folders = []
+    for name in names:
+        folder = os.path.realpath(os.path.join(root, name))
+        inside = folder.startswith(root + os.sep)
+        if inside and os.path.isfile(os.path.join(folder, "SKILL.md")):
+            folders.append(folder)
+        else:
+            print(f"Skill not found in the knowledge pack, skipped: {name}")
+    return folders
 
 
 def skills_dir_of(knowledge_pack_path) -> Optional[str]:
@@ -198,6 +234,7 @@ class AgentTurns:
     """
 
     web_search: bool = False
+    skills: List[str] = []  # the prompt's skills (frontmatter `skills:`)
     trace_name: str = "chat-response"  # stable Langfuse name; adapters override
     _trace_attributes: dict = {}
 
@@ -234,7 +271,7 @@ class AgentTurns:
         history = [m.to_langchain() for m in self.memory[1:]]
         self.memory.append(HaivenHumanMessage(content=remember_as or message))
 
-        skills_dir = self._skills_dir()
+        skill_dirs = skill_folders(self._skills_dir(), self.skills)
         with trace_turn(
             "answer-from-documents" if document_keys else self.trace_name,
             input=remember_as or message,
@@ -244,12 +281,12 @@ class AgentTurns:
             metadata={
                 "prompt_id": self._trace_attributes.get("prompt_id"),
                 "document_keys": document_keys or [],
-                "skills": bool(skills_dir),
+                "skills": list(self.skills),
                 "model": self.chat_client.model_config.lite_id,
             },
         ) as trace:
             agent = build_agent(
-                self._new_model(), tools, system_prompt, skills_dir=skills_dir
+                self._new_model(), tools, system_prompt, skill_dirs=skill_dirs
             )
             yield from run_agent(
                 agent,
@@ -257,6 +294,7 @@ class AgentTurns:
                 context,
                 recursion_limit(searches_allowed),
                 callbacks=trace.callbacks,
+                files=skill_files(skill_dirs),
             )
             trace.finish(context.answer)
         self.memory.append(HaivenAIMessage(content=context.answer))
@@ -291,7 +329,7 @@ class AgentTurns:
         return new_chat_model(self.chat_client.model_config)
 
     def _skills_dir(self) -> Optional[str]:
-        """Seam: where this chat's agent finds skills. Tests replace it."""
+        """Seam: the knowledge pack's skills folder. Tests replace it."""
         pack = getattr(self.knowledge_manager, "knowledge_pack_definition", None)
         return skills_dir_of(getattr(pack, "path", None))
 
