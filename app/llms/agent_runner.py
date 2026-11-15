@@ -3,16 +3,19 @@
 
 Layers (callers only differ in the last one):
   1. what the agent gets   -> AgentTurns._agent_turn: instructions + tools for this turn
-  2. the agent and model   -> build_agent(...) (a deep agent), new_chat_model(model_config)
+  2. the agent and model   -> build_agent(...) (a deep agent with the pack's skills),
+                              new_chat_model(model_config)
   3. the loop              -> run_agent(...): streams ChatEvents, collects usage
   4. delivery              -> adapters (AgentChat, AgentJSONChat, later the pipeline)
                               format the events and keep session memory
 """
 import os
 from dataclasses import dataclass, field
-from typing import Dict, Iterator, List
+from typing import Dict, Iterator, List, Optional
 
 from deepagents import create_deep_agent
+from deepagents.backends import CompositeBackend, FilesystemBackend, StateBackend
+from deepagents.middleware.filesystem import FilesystemPermission
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -93,11 +96,43 @@ def run_agent(agent, messages, context: TurnContext, limit: int) -> Iterator[Cha
             yield create_content_event(token.text)
 
 
-def build_agent(model, tools, system_prompt: str):
+SKILLS_ROUTE = "/skills/"
+
+
+def build_agent(model, tools, system_prompt: str, skills_dir: Optional[str] = None):
     """Every Haiven agent is a deep agent: Haiven's tools and instructions on top of
     the built-in planning, file and sub-agent tools. Files live in the agent's state
-    for the turn (the default backend), so nothing is written to disk."""
-    return create_deep_agent(model=model, tools=tools, system_prompt=system_prompt)
+    for the turn, so nothing is written to disk.
+
+    With a skills_dir, its skills (<skills_dir>/<name>/SKILL.md) are offered to the
+    agent: only names and descriptions go in the prompt, and the agent reads a
+    skill with read_file when a task needs it. /skills/ is read-only."""
+    if not skills_dir:
+        return create_deep_agent(model=model, tools=tools, system_prompt=system_prompt)
+    backend = CompositeBackend(
+        default=StateBackend(),
+        routes={SKILLS_ROUTE: FilesystemBackend(root_dir=skills_dir, virtual_mode=True)},
+    )
+    return create_deep_agent(
+        model=model,
+        tools=tools,
+        system_prompt=system_prompt,
+        backend=backend,
+        skills=[SKILLS_ROUTE],
+        permissions=[
+            FilesystemPermission(
+                operations=["write"], paths=[SKILLS_ROUTE + "**"], mode="deny"
+            )
+        ],
+    )
+
+
+def skills_dir_of(knowledge_pack_path) -> Optional[str]:
+    """The knowledge pack's skills folder, if it has one."""
+    if not isinstance(knowledge_pack_path, str):
+        return None
+    path = os.path.join(knowledge_pack_path, "skills")
+    return path if os.path.isdir(path) else None
 
 
 def new_chat_model(model_config):
@@ -164,7 +199,9 @@ class AgentTurns:
         history = [m.to_langchain() for m in self.memory[1:]]
         self.memory.append(HaivenHumanMessage(content=remember_as or message))
 
-        agent = build_agent(self._new_model(), tools, system_prompt)
+        agent = build_agent(
+            self._new_model(), tools, system_prompt, skills_dir=self._skills_dir()
+        )
         yield from run_agent(
             agent,
             [*history, HumanMessage(content=message)],
@@ -192,6 +229,11 @@ class AgentTurns:
     def _new_model(self):
         """Seam: the chat model this chat's agent runs on. Tests replace it."""
         return new_chat_model(self.chat_client.model_config)
+
+    def _skills_dir(self) -> Optional[str]:
+        """Seam: where this chat's agent finds skills. Tests replace it."""
+        pack = getattr(self.knowledge_manager, "knowledge_pack_definition", None)
+        return skills_dir_of(getattr(pack, "path", None))
 
     def _search(self, model_lite_id, query):
         """Seam: the web search provider. Tests replace it."""
