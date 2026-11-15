@@ -1,5 +1,5 @@
 # © 2024 Thoughtworks, Inc. | Licensed under the Apache License, Version 2.0  | See LICENSE.md file for permissions.
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 from enum import Enum
 import json
@@ -43,8 +43,8 @@ class MetadataEvent(ChatEvent):
     event_type: EventType = Field(
         default=EventType.METADATA, description="Metadata event type"
     )
-    citations: Optional[List[str]] = Field(
-        default=None, description="List of citation URLs"
+    citations: Optional[List[Union[str, Dict[str, str]]]] = Field(
+        default=None, description="Citation URLs, or {url, title} objects"
     )
     metadata: Optional[Dict[str, Any]] = Field(
         default=None, description="Additional metadata"
@@ -137,7 +137,7 @@ def create_content_event(content: str) -> ContentEvent:
 
 
 def create_metadata_event(
-    citations: Optional[List[str]] = None, metadata: Optional[Dict[str, Any]] = None
+    citations: Optional[List[Union[str, Dict[str, str]]]] = None, metadata: Optional[Dict[str, Any]] = None
 ) -> MetadataEvent:
     """Factory function to create metadata events"""
     return MetadataEvent(citations=citations, metadata=metadata)

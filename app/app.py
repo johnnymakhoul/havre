@@ -1,7 +1,8 @@
 # © 2024 Thoughtworks, Inc. | Licensed under the Apache License, Version 2.0  | See LICENSE.md file for permissions.
 from api.boba_api import BobaApi
 from knowledge_manager import KnowledgeManager
-from llms.chats import ChatManager, ServerChatSessionMemory
+from llms.agent_json_chat import AgentChatManager
+from llms.chats import ServerChatSessionMemory
 from llms.image_description_service import ImageDescriptionService
 from llms.clients import ChatClientFactory
 from llms.model_config import ModelConfig
@@ -38,7 +39,7 @@ class App:
         )
         chat_session_memory = ServerChatSessionMemory(data_repository=data_repository)
         llm_chat_factory = ChatClientFactory(config_service)
-        chat_manager = ChatManager(
+        chat_manager = AgentChatManager(
             config_service, chat_session_memory, llm_chat_factory, knowledge_manager
         )
 
