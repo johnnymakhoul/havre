@@ -278,7 +278,11 @@ class ConfigService:
         return os.getenv("API_KEY_AUTH_ENABLED", "false").lower() == "true"
 
     def is_agent_chat_enabled(self) -> bool:
-        """Chat with knowledge documents through an agent with a search tool."""
+        """Run chat sessions (/api/prompt, follow-up, explore, ...) as agents.
+
+        Off: the legacy chats (StreamingChat / JSONChat), with grounded prompts
+        sent to Perplexity. See llms/agent_chat_manager.py.
+        """
         return os.getenv("AGENT_CHAT_ENABLED", "false").lower() == "true"
 
     def load_sandbox_provider(self) -> str:

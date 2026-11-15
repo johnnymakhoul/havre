@@ -12,14 +12,11 @@ from unittest.mock import MagicMock
 import pytest
 from langchain_core.messages import AIMessage
 
-from llms.agent_json_chat import (
-    MAX_WEB_SEARCHES_PER_TURN,
-    WEB_SEARCH_MODEL_ID,
-    AgentChatManager,
-    AgentJSONChat,
-    one_per_site,
-)
-from llms.chats import JSONChat
+from llms.agent_chat_manager import AgentChatManager
+from llms.agent_json_chat import AgentJSONChat
+from llms.agent_tools import MAX_WEB_SEARCHES_PER_TURN, one_per_site
+from llms.agent_chat import AgentChat
+from llms.chats import ChatOptions, JSONChat, StreamingChat
 from llms.clients import HaivenAIMessage, HaivenHumanMessage, HaivenSystemMessage
 from llms.model_config import ModelConfig
 from llms.web_search import WebSearchResult
@@ -76,7 +73,7 @@ def build_agent_json_chat(answers, model_error=None, searches_per_turn=1):
             messages.append(search_call(f"{turn}-{i}", f"competitors {turn}-{i}"))
         messages.append(AIMessage(content=answer))
 
-    chat = AgentJSONChat(chat_client(), knowledge_manager())
+    chat = AgentJSONChat(chat_client(), knowledge_manager(), web_search=True)
     if model_error:
         model = FailingToolModel(messages=iter([]))
         object.__setattr__(model, "error", model_error)
@@ -230,12 +227,12 @@ def test_token_usage_includes_web_search_calls():
 # --- AgentChatManager ------------------------------------------------------------
 
 
-def manager():
+GEMINI = ModelConfig("gemini-test", "GCP", "Gemini", config={"model": "gemini-test"})
+
+
+def manager(agents_enabled=True):
     config_service = MagicMock()
-    config_service.get_default_chat_model.return_value = "gemini-test"
-    config_service.get_model.return_value = ModelConfig(
-        "gemini-test", "GCP", "Gemini", config={"model": "gemini-test"}
-    )
+    config_service.is_agent_chat_enabled.return_value = agents_enabled
     memory = MagicMock()
     memory.get_or_create_chat.side_effect = lambda create, *args: ("key", create())
     factory = MagicMock()
@@ -243,22 +240,43 @@ def manager():
     return AgentChatManager(config_service, memory, factory, knowledge_manager())
 
 
-def test_grounded_requests_get_the_agent_on_the_default_model():
-    _, chat = manager().json_chat(ModelConfig(WEB_SEARCH_MODEL_ID, "perplexity", "Web search"))
+@pytest.mark.parametrize(
+    "method, agent_class",
+    [("streaming_chat", AgentChat), ("json_chat", AgentJSONChat)],
+)
+@pytest.mark.parametrize("web_search", [False, True])
+def test_with_agents_on_every_chat_is_an_agent_on_the_configured_model(
+    method, agent_class, web_search
+):
+    _, chat = getattr(manager(), method)(GEMINI, options=ChatOptions(web_search=web_search))
 
-    assert isinstance(chat, AgentJSONChat)
-    assert chat.chat_client.model_config.lite_id == "gemini/gemini-test"
+    assert type(chat) is agent_class
+    assert chat.web_search is web_search
+    assert chat.chat_client.model_config is GEMINI
 
 
 @pytest.mark.parametrize(
-    "model_config",
-    [
-        ModelConfig("gemini-test", "GCP", "Gemini", config={"model": "gemini-test"}),
-        # A configured Perplexity default model is not a grounded request.
-        ModelConfig("perplexity", "perplexity", "Perplexity"),
-    ],
+    "method, legacy_class",
+    [("streaming_chat", StreamingChat), ("json_chat", JSONChat)],
 )
-def test_other_requests_keep_plain_json_chat(model_config):
-    _, chat = manager().json_chat(model_config)
+def test_with_agents_off_chats_are_legacy_and_grounded_prompts_use_perplexity(
+    method, legacy_class
+):
+    _, plain = getattr(manager(agents_enabled=False), method)(GEMINI, options=ChatOptions())
+    _, grounded = getattr(manager(agents_enabled=False), method)(
+        GEMINI, options=ChatOptions(web_search=True)
+    )
+
+    assert type(plain) is legacy_class
+    assert plain.chat_client.model_config is GEMINI
+    assert type(grounded) is legacy_class
+    assert grounded.chat_client.model_config.provider == "perplexity"
+
+
+def test_explicit_perplexity_sessions_stay_legacy():
+    # Company research asks for Perplexity, which does its own web grounding.
+    perplexity = ModelConfig("perplexity", "perplexity", "Perplexity")
+
+    _, chat = manager().json_chat(perplexity, options=ChatOptions())
 
     assert type(chat) is JSONChat

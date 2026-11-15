@@ -32,7 +32,7 @@ from ragas.metrics import (
     ResponseRelevancy,
 )
 
-import llms.agent_chat as agent_module
+import llms.agent_tools as agent_module
 from config_service import ConfigService
 from embeddings.client import LiteLLMEmbeddings
 from knowledge_manager import KnowledgeManager

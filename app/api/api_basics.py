@@ -9,9 +9,9 @@ from PIL import Image
 from pydantic import BaseModel
 from embeddings.documents import KnowledgeDocument
 from knowledge_manager import KnowledgeManager
-from llms.agent_json_chat import WEB_SEARCH_MODEL_ID
 from llms.chats import ChatManager, ChatOptions, StreamingChat
 from llms.model_config import ModelConfig
+from prompts.prompt_request import build_prompt_request
 from llms.image_description_service import ImageDescriptionService
 from prompts.prompts import PromptList
 from prompts.inspirations import InspirationsManager
@@ -92,6 +92,7 @@ class HaivenBaseApi:
         origin_url=None,
         model_config=None,
         userContext=None,
+        web_search=False,
     ):
         """Stream JSON chat with simplified event handling"""
         try:
@@ -124,7 +125,12 @@ class HaivenBaseApi:
             chat_session_key_value, chat_session = self.chat_manager.json_chat(
                 model_config=model_config or self.model_config,
                 session_id=chat_session_key_value,
-                options=ChatOptions(in_chunks=True, category=chat_category),
+                options=ChatOptions(
+                    in_chunks=True,
+                    category=chat_category,
+                    prompt_id=prompt_id,
+                    web_search=web_search,
+                ),
                 contexts=contexts or [],
                 user_context=userContext,
             )
@@ -181,6 +187,7 @@ class HaivenBaseApi:
         origin_url=None,
         userContext=None,
         model_config=None,
+        web_search=False,
     ):
         """Stream text chat with simplified event handling"""
         try:
@@ -223,7 +230,12 @@ class HaivenBaseApi:
             chat_session_key_value, chat_session = self.chat_manager.streaming_chat(
                 model_config=model_config or self.model_config,
                 session_id=chat_session_key_value,
-                options=ChatOptions(in_chunks=True, category=chat_category),
+                options=ChatOptions(
+                    in_chunks=True,
+                    category=chat_category,
+                    prompt_id=prompt_id,
+                    web_search=web_search,
+                ),
                 contexts=contexts or [],
                 user_context=userContext,
             )
@@ -391,52 +403,29 @@ class ApiBasics(HaivenBaseApi):
         def chat(request: Request, prompt_data: PromptRequestBody):
             origin_url = request.headers.get("referer")
             try:
-                stream_fn = self.stream_text_chat
-                if prompt_data.promptid:
-                    prompts = (
-                        prompts_guided
-                        if prompt_data.promptid.startswith("guided-")
-                        else prompts_chat
-                    )
-                    rendered_prompt, _ = prompts.render_prompt(
-                        prompt_choice=prompt_data.promptid,
-                        user_input=prompt_data.userinput,
-                    )
-                    if prompts.produces_json_output(prompt_data.promptid):
-                        stream_fn = self.stream_json_chat
-                else:
-                    rendered_prompt = prompt_data.userinput
-
-                if prompt_data.json is True:
-                    stream_fn = self.stream_json_chat
-
-                selected_model_config = self.model_config
-                if prompt_data.promptid:
-                    prompt_obj = prompts.get(prompt_data.promptid)
-                    if prompt_obj and prompt_obj.metadata.get("grounded", True):
-                        # Cards: AgentChatManager runs these as an agent with web search.
-                        # Text prompts still go to Perplexity (provider below).
-                        selected_model_config = ModelConfig(
-                            WEB_SEARCH_MODEL_ID, "perplexity", "Web search"
-                        )
-
-                prompt = rendered_prompt
-                session_id = prompt_data.chatSessionId
-                document = prompt_data.document
-                promptid = prompt_data.promptid
-                user_id = self.get_hashed_user_id(request)
-                contexts = prompt_data.contexts
-                data = prompt_data
+                prompt_request = build_prompt_request(
+                    prompts_chat,
+                    prompts_guided,
+                    prompt_id=prompt_data.promptid,
+                    user_input=prompt_data.userinput,
+                    json=prompt_data.json is True,
+                )
+                stream_fn = (
+                    self.stream_json_chat
+                    if prompt_request.json_output
+                    else self.stream_text_chat
+                )
                 return stream_fn(
-                    prompt=prompt,
-                    model_config=selected_model_config,
+                    prompt=prompt_request.prompt,
+                    model_config=self.model_config,
                     chat_category="boba-chat",
-                    chat_session_key_value=session_id,
-                    document_keys=document,
-                    prompt_id=promptid,
-                    user_identifier=user_id,
-                    contexts=contexts,
-                    userContext=data.userContext,
+                    chat_session_key_value=prompt_data.chatSessionId,
+                    document_keys=prompt_data.document,
+                    prompt_id=prompt_request.prompt_id,
+                    web_search=prompt_request.web_search,
+                    user_identifier=self.get_hashed_user_id(request),
+                    contexts=prompt_data.contexts,
+                    userContext=prompt_data.userContext,
                     origin_url=origin_url,
                 )
 

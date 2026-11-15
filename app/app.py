@@ -1,7 +1,7 @@
 # © 2024 Thoughtworks, Inc. | Licensed under the Apache License, Version 2.0  | See LICENSE.md file for permissions.
 from api.boba_api import BobaApi
 from knowledge_manager import KnowledgeManager
-from llms.agent_json_chat import AgentChatManager
+from llms.agent_chat_manager import AgentChatManager
 from llms.chats import ServerChatSessionMemory
 from llms.image_description_service import ImageDescriptionService
 from llms.clients import ChatClientFactory

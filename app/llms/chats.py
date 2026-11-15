@@ -2,7 +2,7 @@
 import json
 import time
 import uuid
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 from config_service import ConfigService
@@ -529,6 +529,16 @@ class ChatOptions(BaseModel):
     category: str = None
     in_chunks: bool = False
     user_identifier: str = None
+    prompt_id: Optional[str] = None  # the prompt that started the session, if any
+    web_search: bool = False  # the prompt is grounded: it needs current web information
+
+
+# Legacy grounding: without agents, grounded prompts are sent to Perplexity.
+PERPLEXITY_MODEL_CONFIG = ModelConfig("perplexity", "perplexity", "Perplexity")
+
+
+def legacy_model_for(model_config: ModelConfig, options: ChatOptions = None):
+    return PERPLEXITY_MODEL_CONFIG if options and options.web_search else model_config
 
 
 class ChatManager:
@@ -558,13 +568,10 @@ class ChatManager:
         contexts: List[str] = None,
         user_context: str = None,
     ):
-        def create_chat():
-            chat_class = StreamingChat
-            if self.config_service.is_agent_chat_enabled():
-                from llms.agent_chat import AgentChat  # avoids a circular import
+        model_config = legacy_model_for(model_config, options)
 
-                chat_class = AgentChat
-            return chat_class(
+        def create_chat():
+            return StreamingChat(
                 self.llm_chat_factory.new_chat_client(model_config),
                 self.knowledge_manager,
                 stream_in_chunks=options.in_chunks if options else False,
@@ -587,6 +594,8 @@ class ChatManager:
         contexts: List[str] = None,
         user_context: str = None,
     ):
+        model_config = legacy_model_for(model_config, options)
+
         def create_chat():
             return JSONChat(
                 self.llm_chat_factory.new_chat_client(model_config),
