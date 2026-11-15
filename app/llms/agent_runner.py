@@ -37,6 +37,7 @@ from llms.chat_events import (
     create_token_usage_event,
 )
 from llms.clients import HaivenAIMessage, HaivenHumanMessage, MockModelClient
+from llms.tracing import in_own_context, model_for_pricing, trace_turn
 from llms.web_search import search_web
 
 
@@ -76,12 +77,19 @@ def is_top_level(metadata) -> bool:
     return "|" not in (metadata.get("langgraph_checkpoint_ns") or "")
 
 
-def run_agent(agent, messages, context: TurnContext, limit: int) -> Iterator[ChatEvent]:
-    """Stream the agent's final answer as content events; record usage in context."""
+def run_agent(
+    agent, messages, context: TurnContext, limit: int, callbacks=None
+) -> Iterator[ChatEvent]:
+    """Stream the agent's final answer as content events; record usage in context.
+    callbacks (e.g. the tracing handler) see every model and tool call."""
     for token, metadata in agent.stream(
         {"messages": messages},
         stream_mode="messages",
-        config={"recursion_limit": limit},
+        config={
+            "recursion_limit": limit,
+            "callbacks": callbacks or [],
+            "run_name": "run-deep-agent",
+        },
     ):
         if metadata.get("langgraph_node") != "model":
             continue
@@ -142,13 +150,24 @@ def new_chat_model(model_config):
     kwargs = {}
     if model_config.provider == "ollama":
         kwargs["api_base"] = os.environ.get("OLLAMA_HOST", "")
-    return ChatLiteLLM(
+    return HaivenChatLiteLLM(
         model=model_config.lite_id,
+        name="call-model",  # stable trace name for every agent model call
         streaming=True,
         # Without this, streamed responses carry no token usage.
         model_kwargs={"stream_options": {"include_usage": True}},
         **kwargs,
     )
+
+
+class HaivenChatLiteLLM(ChatLiteLLM):
+    """ChatLiteLLM that reports its model by the name tracing tools price it
+    under (LangChain's ls_model_name, which Langfuse reads)."""
+
+    def _get_ls_params(self, stop=None, **kwargs):
+        params = super()._get_ls_params(stop=stop, **kwargs)
+        params["ls_model_name"] = model_for_pricing(self.model)
+        return params
 
 
 class MockAgentModel(BaseChatModel):
@@ -179,9 +198,25 @@ class AgentTurns:
     """
 
     web_search: bool = False
+    trace_name: str = "chat-response"  # stable Langfuse name; adapters override
+    _trace_attributes: dict = {}
+
+    def log_run(self, extra={}):
+        """Every chat route calls this before running a turn, with the chat
+        session, the (hashed) user and the prompt: keep them for the trace."""
+        self._trace_attributes = {
+            "session_id": extra.get("session"),
+            "user_id": extra.get("user_id"),
+            "prompt_id": extra.get("prompt_id"),
+            "url": extra.get("url"),
+        }
+        return super().log_run(extra)
 
     def _agent_turn(self, message: str, remember_as: str = None, document_keys=None):
         """Yield the turn's ChatEvents; raises on errors (adapters format them)."""
+        return in_own_context(self._traced_turn(message, remember_as, document_keys))
+
+    def _traced_turn(self, message: str, remember_as: str = None, document_keys=None):
         context = TurnContext()
         tools, instructions, searches_allowed = [], [], 0
         if document_keys:
@@ -199,17 +234,42 @@ class AgentTurns:
         history = [m.to_langchain() for m in self.memory[1:]]
         self.memory.append(HaivenHumanMessage(content=remember_as or message))
 
-        agent = build_agent(
-            self._new_model(), tools, system_prompt, skills_dir=self._skills_dir()
-        )
-        yield from run_agent(
-            agent,
-            [*history, HumanMessage(content=message)],
-            context,
-            recursion_limit(searches_allowed),
-        )
+        skills_dir = self._skills_dir()
+        with trace_turn(
+            "answer-from-documents" if document_keys else self.trace_name,
+            input=remember_as or message,
+            session_id=self._trace_attributes.get("session_id"),
+            user_id=self._trace_attributes.get("user_id"),
+            tags=self._trace_tags(document_keys),
+            metadata={
+                "prompt_id": self._trace_attributes.get("prompt_id"),
+                "document_keys": document_keys or [],
+                "skills": bool(skills_dir),
+                "model": self.chat_client.model_config.lite_id,
+            },
+        ) as trace:
+            agent = build_agent(
+                self._new_model(), tools, system_prompt, skills_dir=skills_dir
+            )
+            yield from run_agent(
+                agent,
+                [*history, HumanMessage(content=message)],
+                context,
+                recursion_limit(searches_allowed),
+                callbacks=trace.callbacks,
+            )
+            trace.finish(context.answer)
         self.memory.append(HaivenAIMessage(content=context.answer))
         yield from self._closing_events(context)
+
+    def _trace_tags(self, document_keys) -> List[str]:
+        """Feature tags, known when the turn starts (Langfuse tags are immutable)."""
+        tags = ["agent", self.trace_name]
+        if document_keys:
+            tags.append("knowledge-search")
+        if self.web_search:
+            tags.append("web-search")
+        return tags
 
     def _closing_events(self, context: TurnContext):
         if context.documents:

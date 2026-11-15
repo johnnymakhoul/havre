@@ -10,6 +10,8 @@ from llms.chats import JSONChat
 class AgentJSONChat(AgentTurns, JSONChat):
     """Same interface and output as JSONChat; each turn runs as an agent."""
 
+    trace_name = "generate-cards"
+
     def __init__(self, *args, web_search: bool = False, **kwargs):
         super().__init__(*args, **kwargs)
         self.web_search = web_search

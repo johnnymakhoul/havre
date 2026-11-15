@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List
 
 from llms.litellm_wrapper import llmCompletion
+from llms.tracing import model_for_pricing, observe
 
 SEARCH_PROMPT = (
     "Search the web and summarize the facts relevant to: {query}\n"
@@ -24,16 +25,30 @@ class WebSearchResult:
 
 def search_web(model_lite_id: str, query: str) -> WebSearchResult:
     """One model call with Google Search grounding turned on."""
-    response = llmCompletion(
-        model=model_lite_id,
-        messages=[{"role": "user", "content": SEARCH_PROMPT.format(query=query)}],
-        tools=[{"googleSearch": {}}],
-    )
-    return WebSearchResult(
-        findings=response.choices[0].message.content or "",
-        sources=_sources(response),
-        usage=_usage(response),
-    )
+    messages = [{"role": "user", "content": SEARCH_PROMPT.format(query=query)}]
+    with observe(
+        "search-web",
+        as_type="generation",
+        model=model_for_pricing(model_lite_id),
+        input=messages,
+    ) as generation:
+        response = llmCompletion(
+            model=model_lite_id, messages=messages, tools=[{"googleSearch": {}}]
+        )
+        result = WebSearchResult(
+            findings=response.choices[0].message.content or "",
+            sources=_sources(response),
+            usage=_usage(response),
+        )
+        generation.update(
+            output=result.findings,
+            usage_details={
+                "input": result.usage.get("input_tokens", 0),
+                "output": result.usage.get("output_tokens", 0),
+            },
+            metadata={"sources": result.sources},
+        )
+    return result
 
 
 def _sources(response) -> List[Dict[str, str]]:

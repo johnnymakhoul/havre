@@ -8,6 +8,8 @@ from typing import Callable, List
 
 from langchain_core.tools import tool
 
+from llms.tracing import observe
+
 # --- Knowledge search ---------------------------------------------------------------
 
 MAX_SEARCHES_PER_TURN = 3
@@ -57,11 +59,23 @@ def knowledge_search_tool(context, knowledge_base, document_keys: List[str]):
             return "Search limit reached. Answer with what you have already found."
         searches_done.append(query)
 
-        results = filter_relevant(
-            knowledge_base.similarity_search_on_multiple_documents_with_scores(
+        with observe(
+            "retrieve-documents",
+            as_type="retriever",
+            input={"query": query, "document_keys": document_keys},
+        ) as retrieval:
+            scored = knowledge_base.similarity_search_on_multiple_documents_with_scores(
                 query=query, document_keys=document_keys
             )
-        )
+            results = filter_relevant(scored)
+            retrieval.update(
+                output=[_described(document) for document in results],
+                metadata={
+                    "candidates": len(scored),
+                    "kept": len(results),
+                    "distances": [round(float(score), 3) for _, score in scored],
+                },
+            )
         print(f"Agent search query: {query} -> {len(results)} relevant results")
         context.documents.extend(results)
         if not results:
@@ -72,6 +86,15 @@ def knowledge_search_tool(context, knowledge_base, document_keys: List[str]):
         return "\n---".join(document.page_content for document in results)
 
     return search_knowledge
+
+
+def _described(document) -> dict:
+    """What a reviewer needs to see of a retrieved chunk."""
+    metadata = getattr(document, "metadata", {}) or {}
+    return {
+        "title": metadata.get("title") or metadata.get("source"),
+        "content": document.page_content,
+    }
 
 
 # --- Web search --------------------------------------------------------------------
