@@ -30,6 +30,7 @@ from llms.agent_tools import (
     one_per_site,
     web_search_tool,
 )
+from knowledge.skills import skills_dir_of
 from llms.chat_events import (
     ChatEvent,
     create_content_event,
@@ -169,14 +170,6 @@ def skill_folders(skills_dir: Optional[str], names: Sequence[str]) -> List[str]:
         else:
             print(f"Skill not found in the knowledge pack, skipped: {name}")
     return folders
-
-
-def skills_dir_of(knowledge_pack_path) -> Optional[str]:
-    """The knowledge pack's skills folder, if it has one."""
-    if not isinstance(knowledge_pack_path, str):
-        return None
-    path = os.path.join(knowledge_pack_path, "skills")
-    return path if os.path.isdir(path) else None
 
 
 def new_chat_model(model_config):

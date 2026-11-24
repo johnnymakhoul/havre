@@ -285,6 +285,14 @@ class ConfigService:
         """
         return os.getenv("AGENT_CHAT_ENABLED", "false").lower() == "true"
 
+    def is_agents_definition_enabled(self) -> bool:
+        """Run the Project Definition workflow on the server (/api/orchestrator/definition).
+
+        Off: the Workflow page drives the stages from the browser, as before.
+        See orchestration/workflows/definition/.
+        """
+        return os.getenv("AGENTS_DEFINITION", "false").lower() == "true"
+
     def load_sandbox_provider(self) -> str:
         """Load the configured sandbox provider, defaulting to 'e2b'."""
         env_provider = os.environ.get("SANDBOX_PROVIDER")

@@ -13,6 +13,7 @@ from disclaimer_and_guidelines import DisclaimerAndGuidelinesService
 from auth.api_key_repository_factory import ApiKeyRepositoryFactory
 from auth.api_key_auth_service import ApiKeyAuthService
 from persistence.data_repository import DataRepository
+from orchestration.checkpointer import checkpoints_path, sqlite_checkpointer
 
 
 class App:
@@ -45,6 +46,13 @@ class App:
 
         image_service = self.create_image_service(config_service)
 
+        # Server-run Project Definition workflow: on only with AGENTS_DEFINITION.
+        definition_checkpointer = None
+        if config_service.is_agents_definition_enabled():
+            definition_checkpointer = sqlite_checkpointer(
+                checkpoints_path(config_service.load_data_persistence_path())
+            )
+
         # Conditionally initialize API key authentication based on feature toggle
         api_key_auth_service = None
         if config_service.is_api_key_auth_enabled():
@@ -64,6 +72,7 @@ class App:
                 disclaimer_and_guidelines,
                 api_key_auth_service,
                 data_repository=data_repository,
+                definition_checkpointer=definition_checkpointer,
             ),
         ).create()
 

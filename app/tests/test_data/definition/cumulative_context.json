@@ -1,0 +1,64 @@
+{
+  "stages": [
+    {
+      "title": "Project Objectives",
+      "description": "KPIs",
+      "status": "completed",
+      "enabled": true,
+      "cards": [
+        {
+          "title": "Grow revenue",
+          "summary": "By 10%"
+        },
+        {
+          "content": "No title, content only"
+        }
+      ],
+      "followUpContent": "Spec text"
+    },
+    {
+      "title": "Disabled Stage",
+      "description": "Hidden",
+      "status": "completed",
+      "enabled": false,
+      "cards": [
+        {
+          "title": "x",
+          "summary": "y"
+        }
+      ]
+    },
+    {
+      "title": "Pending Empty",
+      "description": "",
+      "status": "pending",
+      "cards": []
+    },
+    {
+      "title": "Requirements",
+      "status": "in-review",
+      "cards": [
+        {
+          "title": "Login",
+          "summary": "",
+          "content": "Users sign in"
+        }
+      ],
+      "followUpContent": ""
+    },
+    {
+      "title": "Later Stage",
+      "description": "After limit",
+      "status": "completed",
+      "cards": [
+        {
+          "title": "Late",
+          "summary": "after"
+        }
+      ]
+    }
+  ],
+  "upTo": 4,
+  "expected": "## Cumulative Project Context from Prior Approved Stages:\n\n### Stage 1: Project Objectives\n*Scope: KPIs*\n\n**Approved Deliverables & Cards (2):**\n\n#### 1. Grow revenue\nBy 10%\n\n#### 2. Item 2\nNo title, content only\n\n**Synthesized Specification & Detail:**\n\nSpec text\n\n\n---\n\n### Stage 2: Requirements\n**Approved Deliverables & Cards (1):**\n\n#### 1. Login\nUsers sign in\n\n",
+  "expectedAll": "## Cumulative Project Context from Prior Approved Stages:\n\n### Stage 1: Project Objectives\n*Scope: KPIs*\n\n**Approved Deliverables & Cards (2):**\n\n#### 1. Grow revenue\nBy 10%\n\n#### 2. Item 2\nNo title, content only\n\n**Synthesized Specification & Detail:**\n\nSpec text\n\n\n---\n\n### Stage 2: Requirements\n**Approved Deliverables & Cards (1):**\n\n#### 1. Login\nUsers sign in\n\n\n---\n\n### Stage 3: Later Stage\n*Scope: After limit*\n\n**Approved Deliverables & Cards (1):**\n\n#### 1. Late\nafter\n\n"
+}

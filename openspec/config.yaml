@@ -1,0 +1,43 @@
+schema: spec-driven
+
+context: |
+  Haiven: AI-assisted delivery workbench. Backend Python 3.12 FastAPI in app/
+  (tests in app/tests, pytest, venv app/.venv). Frontend Next.js/React in ui/
+  (tests in ui/src/__tests__, vitest, run yarn from ui/).
+  Agents: LangChain/LangGraph/deepagents via litellm; shared agent loop in
+  app/llms/agent_runner.py; chats created by AgentChatManager.
+  Conventions: constructor dependency injection, wiring in app/app.py; new
+  behaviour behind env toggles read by ConfigService, off by default; MOCK_AI
+  must keep working with no real LLM calls. Persistence via DataRepository
+  (SQLite). Orchestrator roadmap: docs/orchestrator/01-03.
+
+# Project context (optional)
+# This is shown to AI when creating artifacts.
+# Add your tech stack, conventions, style guides, domain knowledge, etc.
+# Example:
+#   context: |
+#     Tech stack: TypeScript, React, Node.js
+#     We use conventional commits
+#     Domain: e-commerce platform
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always include a "Non-goals" section
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

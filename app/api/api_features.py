@@ -20,6 +20,8 @@ class ApiFeatures:
                 == "true",
                 "API_KEY_AUTH_UI": os.getenv("API_KEY_AUTH_UI", "false").lower()
                 == "true",
+                "AGENTS_DEFINITION": os.getenv("AGENTS_DEFINITION", "false").lower()
+                == "true",
             }
 
             return JSONResponse(content=features)

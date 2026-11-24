@@ -230,6 +230,29 @@ as good as legacy, with one or two tool calls each (checked in the traces).
 
 ## Level 2 — Sequential (Project Definition)
 
+> **Status: implemented** — OpenSpec change
+> `openspec/changes/add-sequential-definition-orchestrator/` (spec, design, tasks).
+> Where the code differs from the sketch below:
+>
+> - **Stage runner goes through the chat manager**, not `chat_model_for`: a stage
+>   calls `build_prompt_request` + `chat_manager.json_chat` (specs:
+>   `streaming_chat` with the `/api/prompt/follow-up` rendering, now shared as
+>   `follow_up_user_input`). That keeps the agent / legacy switch, skills,
+>   web search, tracing and `MOCK_AI` identical to `/api/prompt`.
+> - **Specs are opt-in per run** (`with_specs`, off by default), matching the
+>   page, where the spec is generated on click.
+> - **Retries happen inside `run_stage`** (3 attempts); a stage that still fails,
+>   or returns no cards, pauses the run for review even on Auto-Pilot.
+> - **Review decisions:** `approve`, `refine`, `edit`, `skip`.
+> - **Checkpoints live in their own SQLite file**, `orchestrator_checkpoints.db`
+>   next to the app data, so they never contend with `DataRepository`.
+> - **Toggle:** `AGENTS_DEFINITION` via `ConfigService.is_agents_definition_enabled()`;
+>   `app.py` injects the checkpointer, `BobaApi` builds runner + graph and
+>   registers `ApiOrchestrator` only when it gets one. No `toggles.py` module and
+>   no new `EventType`s: the orchestrator API writes its own SSE blocks.
+> - **The server writes the project's workflow record** (the page's shape, plus
+>   `runId`), so the page, the board and a reload all see the run.
+
 ### New
 
 **`workflows/definition/stages.yaml`** — the 15 entries from
@@ -259,7 +282,7 @@ prompt, so the output matches today. The cumulative context is built from
 
 ```python
 class StageRunner:
-    def __init__(self, prompts: PromptList, catalog, data_repository): ...   # model via chat_model_for
+    def __init__(self, chat_manager, prompts_chat, prompts_guided, model_config, data_repository): ...   # runs prompts like /api/prompt
     def generate_cards(self, stage, brief, context, refine) -> list[dict]
     def generate_spec(self, stage, brief, context, cards) -> str
 ```

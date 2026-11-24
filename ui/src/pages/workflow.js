@@ -32,6 +32,7 @@ import {
   saveProjectWorkflow,
   resetProjectWorkflow,
   saveProjectCards,
+  cacheProjectWorkflow,
 } from "../app/_local_store";
 import {
   initWorkflowState,
@@ -42,6 +43,7 @@ import { filterSSEEvents } from "../app/utils/_sse_event_filter";
 import WorkflowStageReview from "../app/_workflow_stage_review";
 import WorkflowDossierHandoff from "../app/_workflow_dossier_handoff";
 import useLoader from "../hooks/useLoader";
+import useDefinitionRun from "../hooks/use_definition_run";
 
 const { TextArea } = Input;
 
@@ -63,6 +65,31 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
   const isAutoPilotRef = useRef(false);
   const workflowRef = useRef(null);
   const isGeneratingRef = useRef(false);
+
+  // AGENTS_DEFINITION on: the server runs the stages (useDefinitionRun) and this
+  // page shows the run's workflow record; the browser loop below is not used.
+  const serverRunEnabled = featureToggleConfig?.AGENTS_DEFINITION === true;
+  const [editedCards, setEditedCards] = useState(null); // edits to the stage under review
+  const definitionRun = useDefinitionRun({
+    onWorkflow: (serverWorkflow) => {
+      if (!serverWorkflow) return;
+      setWorkflow(serverWorkflow);
+      workflowRef.current = serverWorkflow;
+      cacheProjectWorkflow(serverWorkflow, serverWorkflow.projectId);
+    },
+    onEvent: ({ type, data }) => {
+      if (type === "stage_cards" && data.cards?.length > 0) {
+        toast.success(`Generated ${data.cards.length} deliverables`);
+      } else if (type === "interrupt" && data.reason === "no_cards") {
+        toast.warning("Generation complete, but no structured cards returned. Please retry or add cards manually.");
+      } else if (type === "error") {
+        toast.error(data.message || "Failed to generate stage deliverables. Please retry.");
+      } else if (type === "done") {
+        toast.success("All workflow stages approved! Executive Dossier is ready.");
+      }
+    },
+  });
+  const savedRunId = workflow?.runId;
 
   // Load / initialize workflow state for active project
   const syncWorkflow = (project = null) => {
@@ -110,6 +137,14 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
   useEffect(() => {
     workflowRef.current = workflow;
   }, [workflow]);
+
+  // Pick up the project's server run again after a reload.
+  useEffect(() => {
+    if (serverRunEnabled && savedRunId && savedRunId !== definitionRun.runId) {
+      definitionRun.reconnect(savedRunId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverRunEnabled, savedRunId]);
 
   useEffect(() => {
     isGeneratingRef.current = isGenerating;
@@ -188,6 +223,12 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
   };
 
   const handleToggleAutoPilot = (checked) => {
+    if (serverRunEnabled) {
+      // A server run keeps the Auto-Pilot it was started with.
+      setIsAutoPilot(checked);
+      isAutoPilotRef.current = checked;
+      return;
+    }
     setIsAutoPilot(checked);
     isAutoPilotRef.current = checked;
     if (workflowRef.current) {
@@ -227,6 +268,24 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
       return;
     }
     const shouldAutoPilot = autoPilotLaunch || isAutoPilot;
+    if (serverRunEnabled) {
+      setIsConfiguring(false);
+      setEditedCards(null);
+      definitionRun.start({
+        projectId: activeProject?.id,
+        brief: initialPromptInput,
+        stageKeys: (workflow.stages || [])
+          .filter((s) => s.enabled !== false)
+          .map((s) => s.key),
+        autoPilot: shouldAutoPilot,
+      });
+      toast.success(
+        shouldAutoPilot
+          ? "Project Automation Workflow started in Auto-Pilot mode!"
+          : "Project Automation Workflow started!"
+      );
+      return;
+    }
     setIsAutoPilot(shouldAutoPilot);
     isAutoPilotRef.current = shouldAutoPilot;
 
@@ -261,6 +320,19 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
 
   // Update cards in stage
   const handleUpdateCurrentStageCards = (cards, stageIdxOverride = null) => {
+    if (serverRunEnabled) {
+      // Shown now, sent to the server when the stage is approved.
+      const currentWf = workflowRef.current || workflow;
+      const idx = currentWf.activeStepIndex || 0;
+      const updatedStages = [...(currentWf.stages || [])];
+      if (!updatedStages[idx]) return;
+      updatedStages[idx] = { ...updatedStages[idx], cards };
+      const updated = { ...currentWf, stages: updatedStages };
+      setWorkflow(updated);
+      workflowRef.current = updated;
+      setEditedCards(cards);
+      return;
+    }
     const currentWf = workflowRef.current || workflow;
     const targetIdx =
       typeof stageIdxOverride === "number"
@@ -284,6 +356,14 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
 
   // Generate stage deliverables via streaming API
   const handleGenerateDeliverables = (refineInstruction = null, stageIndexOverride = null) => {
+    if (serverRunEnabled) {
+      if (!definitionRun.review) return;
+      setEditedCards(null);
+      definitionRun.resume("refine", {
+        instruction: refineInstruction || "Generate the deliverables for this stage again.",
+      });
+      return;
+    }
     const currentWf = workflowRef.current || workflow;
     if (!currentWf) return;
     const targetIdx =
@@ -426,6 +506,13 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
 
   // Approve & Next Stage Gate
   const handleApproveAndNext = (stageIndexOverride = null, isAutoAdvance = false) => {
+    if (serverRunEnabled) {
+      if (!definitionRun.review) return;
+      const cards = editedCards;
+      setEditedCards(null);
+      definitionRun.resume(cards ? "edit" : "approve", cards ? { cards } : {});
+      return;
+    }
     if (countdownIntervalRef.current) {
       clearInterval(countdownIntervalRef.current);
       countdownIntervalRef.current = null;
@@ -495,6 +582,10 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
   };
 
   const handlePrevStage = () => {
+    if (serverRunEnabled) {
+      toast.info("A server-run workflow moves forward only. Use Refine to rework this stage.");
+      return;
+    }
     if (countdownIntervalRef.current) {
       clearInterval(countdownIntervalRef.current);
       countdownIntervalRef.current = null;
@@ -517,6 +608,12 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
   };
 
   const handleSkipStage = () => {
+    if (serverRunEnabled) {
+      if (!definitionRun.review) return;
+      setEditedCards(null);
+      definitionRun.resume("skip");
+      return;
+    }
     if (countdownIntervalRef.current) {
       clearInterval(countdownIntervalRef.current);
       countdownIntervalRef.current = null;
@@ -574,6 +671,10 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
   };
 
   const handleResetWorkflow = () => {
+    if (serverRunEnabled) {
+      definitionRun.forget();
+      setEditedCards(null);
+    }
     stopAutoPilot();
     resetProjectWorkflow(activeProject?.id);
     const fresh = initWorkflowState(activeProject, initialPromptInput);
@@ -703,6 +804,7 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
           current={isWorkflowCompleted ? stepsItems.length : currentStageIndex}
           items={stepsItems}
           onChange={(targetStep) => {
+            if (serverRunEnabled) return; // the server decides the current stage
             if (countdownIntervalRef.current) {
               clearInterval(countdownIntervalRef.current);
               countdownIntervalRef.current = null;
@@ -859,8 +961,10 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
           stageIndex={currentStageIndex}
           totalStages={stages.filter((s) => s.enabled !== false).length}
           cumulativeContext={buildCumulativeContext(stages, currentStageIndex)}
-          isGenerating={isGenerating}
-          generationProgress={generationProgress}
+          isGenerating={serverRunEnabled ? definitionRun.running : isGenerating}
+          generationProgress={
+            serverRunEnabled ? (definitionRun.running ? 50 : 0) : generationProgress
+          }
           onGenerate={() => handleGenerateDeliverables()}
           onRefine={(instructions) => handleGenerateDeliverables(instructions)}
           onUpdateCards={handleUpdateCurrentStageCards}

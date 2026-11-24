@@ -12,6 +12,7 @@ from api.api_persistence import ApiPersistence
 from api.api_poc import ApiPoc
 from api.api_github import ApiGitHub
 from api.api_development import ApiDevelopment
+from api.api_orchestrator import ApiOrchestrator
 from persistence.data_repository import DataRepository
 from llms.chats import (
     ChatManager,
@@ -23,6 +24,9 @@ from config_service import ConfigService
 from disclaimer_and_guidelines import DisclaimerAndGuidelinesService
 from prompts.inspirations import InspirationsManager
 from auth.api_key_auth_service import ApiKeyAuthService
+from orchestration.workflows.definition.graph import build_definition_graph
+from orchestration.workflows.definition.stage_runner import StageRunner
+from orchestration.workflows.definition.stages import load_stages
 
 
 class BobaApi:
@@ -36,7 +40,11 @@ class BobaApi:
         disclaimer_and_guidelines: DisclaimerAndGuidelinesService,
         api_key_auth_service: ApiKeyAuthService = None,
         data_repository: DataRepository = None,
+        definition_checkpointer=None,
     ):
+        # Injected only when AGENTS_DEFINITION is on (app.py): enables the
+        # server-run Project Definition workflow (/api/orchestrator/definition).
+        self.definition_checkpointer = definition_checkpointer
         self.knowledge_manager = knowledge_manager
         self.chat_manager = chat_manager
         self.config_service = config_service
@@ -71,6 +79,7 @@ class BobaApi:
             self.config_service,
             self.disclaimer_and_guidelines,
             self.inspirations_manager,
+            data_repository=self.data_repository,
         )
         ApiMultiStep(
             app,
@@ -102,6 +111,22 @@ class BobaApi:
         ApiPoc(app, self.config_service, data_repository=self.data_repository)
         ApiGitHub(app, self.data_repository)
         ApiDevelopment(app, self.config_service, data_repository=self.data_repository)
+        if self.definition_checkpointer is not None:
+            self._add_definition_workflow(app)
         # Only register API key management endpoints if API key auth is enabled
         if self.api_key_auth_service and self.config_service.is_api_key_auth_enabled():
             ApiKeyManagementAPI(app, self.api_key_auth_service, self.config_service)
+
+    def _add_definition_workflow(self, app: FastAPI):
+        catalogue = load_stages()
+        runner = StageRunner(
+            self.chat_manager,
+            self.prompts_chat,
+            self.prompts_guided,
+            self.model_config,
+            self.data_repository,
+        )
+        graph = build_definition_graph(
+            runner, catalogue, self.data_repository, self.definition_checkpointer
+        )
+        ApiOrchestrator(app, graph, catalogue, self.data_repository)

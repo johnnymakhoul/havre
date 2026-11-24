@@ -11,6 +11,7 @@ from embeddings.documents import KnowledgeDocument
 from knowledge_manager import KnowledgeManager
 from llms.chats import ChatManager, ChatOptions, StreamingChat
 from llms.model_config import ModelConfig
+from knowledge.skills import installed_skills, pinned_skills, skills_dir_of
 from prompts.prompt_request import build_prompt_request
 from llms.image_description_service import ImageDescriptionService
 from prompts.prompts import PromptList
@@ -30,6 +31,7 @@ class PromptRequestBody(BaseModel):
     chatSessionId: Optional[str] = None
     contexts: Optional[List[str]] = None
     document: Optional[List[str]] = None
+    projectId: Optional[str] = None  # whose pinned skills apply (default: active project)
     json: bool = False
     userContext: Optional[str] = None
 
@@ -277,14 +279,25 @@ class ApiBasics(HaivenBaseApi):
         config_service: ConfigService,
         disclaimer_and_guidelines: DisclaimerAndGuidelinesService,
         inspirations_manager: InspirationsManager,
+        data_repository=None,
     ):
         super().__init__(app, chat_manager, model_config, prompts_guided)
+        self.data_repository = data_repository
         self.knowledge_manager = knowledge_manager
         self.prompts_chat = prompts_chat
         self.image_service = image_service
         self.config_service = config_service
         self.disclaimer_and_guidelines = disclaimer_and_guidelines
         self.inspirations_manager = inspirations_manager
+
+        @app.get("/api/skills")
+        @logger.catch(reraise=True)
+        def get_skills():
+            """Skills installed in the knowledge pack: what prompts and projects can name."""
+            pack = getattr(knowledge_manager, "knowledge_pack_definition", None)
+            return JSONResponse(
+                {"skills": installed_skills(skills_dir_of(getattr(pack, "path", None)))}
+            )
 
         @app.get("/api/models")
         @logger.catch(reraise=True)
@@ -413,6 +426,9 @@ class ApiBasics(HaivenBaseApi):
                     prompt_id=prompt_data.promptid,
                     user_input=prompt_data.userinput,
                     json=prompt_data.json is True,
+                    pinned_skills=pinned_skills(
+                        self.data_repository, prompt_data.projectId
+                    ),
                 )
                 stream_fn = (
                     self.stream_json_chat

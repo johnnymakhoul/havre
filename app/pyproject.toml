@@ -43,6 +43,7 @@ deepagents = "^0.7.38"
 langchain-core = "^1.8.1"
 langgraph = "^1.2.22"
 langfuse = "^5.2.0"
+langgraph-checkpoint-sqlite = "^3.0.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.1.1"

@@ -7,6 +7,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from knowledge.skills import clean_skill_names
 from logger import HaivenLogger
 from persistence.base_data_repository import (
     DEFAULT_PROJECT,
@@ -499,6 +500,8 @@ class SqliteDataRepository(DataRepositoryInterface):
             }
             if "github" in project_data and project_data["github"] is not None:
                 new_project["github"] = copy.deepcopy(project_data["github"])
+            if project_data.get("skills") is not None:
+                new_project["skills"] = clean_skill_names(project_data["skills"])
 
             conn = self._connect()
             try:
@@ -547,6 +550,8 @@ class SqliteDataRepository(DataRepositoryInterface):
                     and len(updates["sections"]) > 0
                 ):
                     project["sections"] = updates["sections"]
+                if "skills" in updates and updates["skills"] is not None:
+                    project["skills"] = clean_skill_names(updates["skills"])
                 if "github" in updates:
                     project["github"] = (
                         copy.deepcopy(updates["github"])
