@@ -13,6 +13,10 @@ from api.api_poc import ApiPoc
 from api.api_github import ApiGitHub
 from api.api_development import ApiDevelopment
 from api.api_orchestrator import ApiOrchestrator
+from api.api_delivery import ApiDelivery
+from llms.code_development_service import CodeDevelopmentService
+from orchestration.workflows.delivery.graph import build_delivery_graph
+from orchestration.workflows.delivery.task_runner import DeliveryTaskRunner
 from persistence.data_repository import DataRepository
 from llms.chats import (
     ChatManager,
@@ -41,10 +45,14 @@ class BobaApi:
         api_key_auth_service: ApiKeyAuthService = None,
         data_repository: DataRepository = None,
         definition_checkpointer=None,
+        delivery_checkpointer=None,
     ):
         # Injected only when AGENTS_DEFINITION is on (app.py): enables the
         # server-run Project Definition workflow (/api/orchestrator/definition).
         self.definition_checkpointer = definition_checkpointer
+        # Injected only when AGENTS_DELIVERY is on: delivers WBS tasks in
+        # dependency waves (/api/orchestrator/delivery).
+        self.delivery_checkpointer = delivery_checkpointer
         self.knowledge_manager = knowledge_manager
         self.chat_manager = chat_manager
         self.config_service = config_service
@@ -110,7 +118,22 @@ class BobaApi:
         ApiPersistence(app, self.data_repository)
         ApiPoc(app, self.config_service, data_repository=self.data_repository)
         ApiGitHub(app, self.data_repository)
-        ApiDevelopment(app, self.config_service, data_repository=self.data_repository)
+        # One service for the task endpoints and delivery runs, so both share
+        # its sandboxes and its lock on the task list.
+        dev_service = CodeDevelopmentService(
+            config_service=self.config_service, data_repository=self.data_repository
+        )
+        ApiDevelopment(
+            app,
+            self.config_service,
+            dev_service=dev_service,
+            data_repository=self.data_repository,
+        )
+        if self.delivery_checkpointer is not None:
+            graph = build_delivery_graph(
+                DeliveryTaskRunner(dev_service), self.data_repository, self.delivery_checkpointer
+            )
+            ApiDelivery(app, graph, self.data_repository)
         if self.definition_checkpointer is not None:
             self._add_definition_workflow(app)
         # Only register API key management endpoints if API key auth is enabled

@@ -375,6 +375,29 @@ The SSE stream uses `stream_mode=["custom", "updates"]` and maps them to `step`,
 
 ## Level 3 — Parallel (Delivery waves)
 
+> **Status: implemented** — OpenSpec change
+> `openspec/changes/add-parallel-delivery-waves/` (spec, design, tasks).
+> Where the code differs from the sketch below:
+>
+> - **Graph:** `plan → start_wave =Send=> run_task ×N → join → gate`. `start_wave`
+>   decides which of the wave's tasks run (dependents of failed tasks are
+>   skipped); `join` is the fan-in (results through an `operator.add` reducer);
+>   `gate` is the review `interrupt` with `continue | retry | stop`. A clean last
+>   wave ends without a gate.
+> - **Code between waves:** the gate lists the wave's PRs to review and merge;
+>   delivery tasks branch off the default branch (`execute_task(...,
+>   base_on_predecessors=False)`), so a task with several dependencies sees all
+>   of them once merged.
+> - **Planner** also reports a dependency on an open task outside a limited run,
+>   and warns about dependencies whose PR is still in review.
+> - **Runs** advance in a worker thread (`api/orchestrator_runs.py`, shared with
+>   Level 2), so a run keeps going without the page; `max_concurrency` (1–10,
+>   default 3) caps parallel tasks.
+> - `CodeDevelopmentService` gained a lock around task-list writes (parallel
+>   tasks could lose each other's status updates) and `set_task_status`.
+> - **Toggle:** `AGENTS_DELIVERY`; one checkpoint store shared with Level 2. UI:
+>   the "Deliver in waves" panel on the Tasks page.
+
 ### New
 
 **`workflows/delivery/planner.py`** — waves come from task dependencies

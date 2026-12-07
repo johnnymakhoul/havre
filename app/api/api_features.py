@@ -22,6 +22,8 @@ class ApiFeatures:
                 == "true",
                 "AGENTS_DEFINITION": os.getenv("AGENTS_DEFINITION", "false").lower()
                 == "true",
+                "AGENTS_DELIVERY": os.getenv("AGENTS_DELIVERY", "false").lower()
+                == "true",
             }
 
             return JSONResponse(content=features)

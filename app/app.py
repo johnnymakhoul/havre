@@ -46,10 +46,14 @@ class App:
 
         image_service = self.create_image_service(config_service)
 
-        # Server-run Project Definition workflow: on only with AGENTS_DEFINITION.
-        definition_checkpointer = None
-        if config_service.is_agents_definition_enabled():
-            definition_checkpointer = sqlite_checkpointer(
+        # Orchestrated workflows, each on only with its toggle: the Project
+        # Definition workflow (AGENTS_DEFINITION) and delivery in waves
+        # (AGENTS_DELIVERY). They share one checkpoint store.
+        definition_on = config_service.is_agents_definition_enabled()
+        delivery_on = config_service.is_agents_delivery_enabled()
+        checkpointer = None
+        if definition_on or delivery_on:
+            checkpointer = sqlite_checkpointer(
                 checkpoints_path(config_service.load_data_persistence_path())
             )
 
@@ -72,7 +76,8 @@ class App:
                 disclaimer_and_guidelines,
                 api_key_auth_service,
                 data_repository=data_repository,
-                definition_checkpointer=definition_checkpointer,
+                definition_checkpointer=checkpointer if definition_on else None,
+                delivery_checkpointer=checkpointer if delivery_on else None,
             ),
         ).create()
 

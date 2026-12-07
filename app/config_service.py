@@ -293,6 +293,14 @@ class ConfigService:
         """
         return os.getenv("AGENTS_DEFINITION", "false").lower() == "true"
 
+    def is_agents_delivery_enabled(self) -> bool:
+        """Deliver WBS tasks on the server in dependency waves (/api/orchestrator/delivery).
+
+        Off: tasks run from the Tasks page one task or one labelled wave at a time.
+        See orchestration/workflows/delivery/.
+        """
+        return os.getenv("AGENTS_DELIVERY", "false").lower() == "true"
+
     def load_sandbox_provider(self) -> str:
         """Load the configured sandbox provider, defaulting to 'e2b'."""
         env_provider = os.environ.get("SANDBOX_PROVIDER")
