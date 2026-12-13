@@ -38,11 +38,16 @@ export const parseSSEBuffer = (buffer) => {
  onRun(run):            the run as GET runs/{id} returns it, after every change
  onEvent({type, data}): each streamed event; interrupt sets `review`
  Events whose type is in quietEvents (e.g. task_log) do not trigger a re-read.
+
+ A run the server reports as interrupted (cut off mid-step by a restart) or
+ errored (a step raised) is in `stopped` ({interrupted, errored, error}) until
+ recover() continues it from where it stopped.
 */
 const useOrchestratorRun = (route, { onRun, onEvent, quietEvents = ["task_log"] } = {}) => {
   const [runId, setRunId] = useState(null);
   const [running, setRunning] = useState(false);
   const [review, setReview] = useState(null);
+  const [stopped, setStopped] = useState(null);
   const runIdRef = useRef(null);
   const callbacks = useRef({ onRun, onEvent });
   callbacks.current = { onRun, onEvent };
@@ -62,6 +67,11 @@ const useOrchestratorRun = (route, { onRun, onEvent, quietEvents = ["task_log"] 
       if (!response.ok) return null;
       const run = await response.json();
       setReview(run.review || null);
+      setStopped(
+        run.interrupted || run.errored
+          ? { interrupted: Boolean(run.interrupted), errored: Boolean(run.errored), error: run.error || null }
+          : null,
+      );
       callbacks.current.onRun?.(run);
       return run;
     } catch (e) {
@@ -77,6 +87,7 @@ const useOrchestratorRun = (route, { onRun, onEvent, quietEvents = ["task_log"] 
         let id = null;
         setRunning(true);
         setReview(null);
+        setStopped(null);
         fetchSSE(
           url,
           { method: "POST", body: JSON.stringify(body) },
@@ -134,6 +145,13 @@ const useOrchestratorRun = (route, { onRun, onEvent, quietEvents = ["task_log"] 
     [stream, route],
   );
 
+  // Continue an interrupted or errored run from where it stopped.
+  const recover = useCallback(() => {
+    const id = runIdRef.current;
+    if (!id) return Promise.resolve(null);
+    return stream(`${route}/runs/${encodeURIComponent(id)}/recover`, {});
+  }, [stream, route]);
+
   // Pick a run up again (after a page reload) from its id. The server keeps
   // a run going without the page, so while it is running, read it again
   // every pollMs until it stops for review or finishes.
@@ -165,9 +183,10 @@ const useOrchestratorRun = (route, { onRun, onEvent, quietEvents = ["task_log"] 
     stopPolling();
     setCurrentRun(null);
     setReview(null);
+    setStopped(null);
   }, []);
 
-  return { runId, running, review, start, resume, reconnect, refresh, forget };
+  return { runId, running, review, stopped, start, resume, recover, reconnect, refresh, forget };
 };
 
 export default useOrchestratorRun;

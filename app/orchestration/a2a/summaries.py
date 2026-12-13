@@ -19,6 +19,9 @@ def definition_summary(view: dict) -> dict:
         "pausedForReview": view["paused"],
         "running": view["running"],
         "done": view["done"],
+        "interrupted": view.get("interrupted", False),
+        "errored": view.get("errored", False),
+        "error": view.get("error"),
         "reviewOn": "Workflow page",
     }
 
@@ -50,5 +53,8 @@ def delivery_summary(view: dict) -> dict:
         "pausedAtGate": view["paused"],
         "running": view["running"],
         "done": view["done"],
+        "interrupted": view.get("interrupted", False),
+        "errored": view.get("errored", False),
+        "error": view.get("error"),
         "reviewOn": "Tasks page, Deliver in waves panel",
     }

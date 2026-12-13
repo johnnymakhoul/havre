@@ -15,7 +15,7 @@ from api.api_poc import ApiPoc
 from api.api_github import ApiGitHub
 from api.api_development import ApiDevelopment
 from api.api_orchestrator import ApiOrchestrator
-from api.api_delivery import ApiDelivery
+from api.api_delivery import ApiDelivery, run_extra_config
 from api.api_haiven_chat import ApiHaivenChat
 from api.api_a2a import internal_a2a_coordinator
 from llms.agent_runner import new_chat_model
@@ -151,9 +151,21 @@ class BobaApi:
             definition_api = self._add_definition_workflow(app)
         if self.orchestrator_checkpointer is not None and (definition_api or delivery_api):
             self._add_coordinator(app, definition_api, delivery_api)
+        self._recover_runs(definition_api, delivery_api)
         # Only register API key management endpoints if API key auth is enabled
         if self.api_key_auth_service and self.config_service.is_api_key_auth_enabled():
             ApiKeyManagementAPI(app, self.api_key_auth_service, self.config_service)
+
+    def _recover_runs(self, definition_api, delivery_api):
+        """Runs a crash or restart cut off mid-step: logged, and continued in the
+        background when AGENTS_RECOVER_ON_START is on. Startup does not wait."""
+        auto = bool(self.config_service.is_recover_on_start_enabled())
+        if delivery_api:
+            delivery_api.runs.recover_on_start(
+                self.delivery_checkpointer, auto, extra_config=run_extra_config
+            )
+        if definition_api:
+            definition_api.runs.recover_on_start(self.definition_checkpointer, auto)
 
     def _add_definition_workflow(self, app: FastAPI):
         catalogue = load_stages()

@@ -6,7 +6,8 @@ GET run route's body) each time the task is read.
     running                          -> working
     paused at a review gate          -> input-required (review on its page)
     finished                         -> completed
-    neither running, paused nor done -> failed (the run stopped on an error)
+    interrupted (cut off mid-step)   -> input-required (recover on its page)
+    errored (a step raised)          -> failed, with the error
 
 RunTaskStore keeps the SDK's own task record (history, first status) in memory
 and lays the run's live state over it on every read. After a restart the
@@ -58,6 +59,18 @@ def run_state(workflow: Workflow, view: dict) -> RunState:
         )
     if view["done"]:
         return RunState(TaskState.TASK_STATE_COMPLETED, f"The {workflow.name} run has finished.", summary)
+    if view.get("interrupted"):
+        return RunState(
+            TaskState.TASK_STATE_INPUT_REQUIRED,
+            f"The {workflow.name} run was interrupted by a server restart; recover it on the {workflow.page}.",
+            summary,
+        )
+    if view.get("error"):
+        return RunState(
+            TaskState.TASK_STATE_FAILED,
+            f"The {workflow.name} run stopped on an error: {view['error']}. Recover it on the {workflow.page}.",
+            summary,
+        )
     return RunState(
         TaskState.TASK_STATE_FAILED,
         f"The {workflow.name} run stopped on an error. See the {workflow.page}.",

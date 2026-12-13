@@ -45,6 +45,7 @@ import WorkflowStageReview from "../app/_workflow_stage_review";
 import WorkflowDossierHandoff from "../app/_workflow_dossier_handoff";
 import useLoader from "../hooks/useLoader";
 import useDefinitionRun from "../hooks/use_definition_run";
+import RunRecoveryAlert from "../app/_run_recovery_alert";
 
 const { TextArea } = Input;
 
@@ -915,6 +916,15 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
             )}
           </div>
         </Card>
+      )}
+
+      {serverRunEnabled && (
+        <RunRecoveryAlert
+          stopped={definitionRun.stopped}
+          running={definitionRun.running}
+          onRecover={() => definitionRun.recover()}
+          what="workflow run"
+        />
       )}
 
       {/* Auto-Advance Countdown Banner */}

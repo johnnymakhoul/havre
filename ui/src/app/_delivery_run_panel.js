@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, Collapse, InputNumber, Space, Tag } from "antd";
 import { toast } from "react-toastify";
 import useOrchestratorRun from "../hooks/use_orchestrator_run";
+import RunRecoveryAlert from "./_run_recovery_alert";
 
 export const DELIVERY_ROUTE = "/api/orchestrator/delivery";
 const MAX_LOG_CHARS = 20000;
@@ -108,6 +109,11 @@ const DeliveryRunPanel = ({ projectId, onTasksChanged, linkedRunId = null }) => 
     loadPlan();
   };
 
+  const handleRecover = async () => {
+    await delivery.recover();
+    loadPlan();
+  };
+
   const handleClear = () => {
     saveRun(projectId, null);
     forget();
@@ -193,6 +199,13 @@ const DeliveryRunPanel = ({ projectId, onTasksChanged, linkedRunId = null }) => 
       {plan && planOk === false && plan.errors.length === 0 && !hasRun && (
         <div style={{ color: "#64748b" }}>No open tasks to deliver.</div>
       )}
+
+      <RunRecoveryAlert
+        stopped={delivery.stopped}
+        running={delivery.running}
+        onRecover={handleRecover}
+        what="delivery run"
+      />
 
       {review && (
         <Alert

@@ -13,7 +13,7 @@ from orchestration.a2a.runs import DEFINITION, DELIVERY, RunTaskStore, run_state
 CTX = ServerCallContext()
 
 
-def delivery_view(run_id="r1", running=False, paused=False, done=False):
+def delivery_view(run_id="r1", running=False, paused=False, done=False, **stopped):
     return {
         "runId": run_id,
         "projectId": "p1",
@@ -24,10 +24,11 @@ def delivery_view(run_id="r1", running=False, paused=False, done=False):
         "paused": paused,
         "running": running,
         "done": done,
+        **stopped,
     }
 
 
-def definition_view(run_id="r2", running=False, paused=False, done=False):
+def definition_view(run_id="r2", running=False, paused=False, done=False, **stopped):
     return {
         "runId": run_id,
         "workflow": {
@@ -37,6 +38,7 @@ def definition_view(run_id="r2", running=False, paused=False, done=False):
         "paused": paused,
         "running": running,
         "done": done,
+        **stopped,
     }
 
 
@@ -98,6 +100,33 @@ def test_store_rebuilds_a_task_from_the_run_after_a_restart():
     task = asyncio.run(store.get("r1", CTX))
     assert task.id == "r1"
     assert task.status.state == TaskState.TASK_STATE_COMPLETED
+
+
+@pytest.mark.parametrize("workflow, view", [(DELIVERY, delivery_view), (DEFINITION, definition_view)])
+def test_an_interrupted_run_waits_to_be_recovered_on_its_page(workflow, view):
+    state = run_state(workflow, view(interrupted=True, errored=False, error=None))
+    assert state.state == TaskState.TASK_STATE_INPUT_REQUIRED
+    assert "interrupted" in state.message and "recover" in state.message
+    assert workflow.page in state.message
+    assert state.summary["interrupted"] is True
+
+
+@pytest.mark.parametrize("workflow, view", [(DELIVERY, delivery_view), (DEFINITION, definition_view)])
+def test_an_errored_run_fails_with_its_error(workflow, view):
+    state = run_state(workflow, view(interrupted=False, errored=True, error="disk full"))
+    assert state.state == TaskState.TASK_STATE_FAILED
+    assert "disk full" in state.message
+    assert state.summary["errored"] is True and state.summary["error"] == "disk full"
+
+
+def test_a_recovered_run_is_working_again():
+    views = {"r1": delivery_view(interrupted=True, errored=False, error=None)}
+    store = RunTaskStore(DELIVERY, read_run_from(views))
+    interrupted = asyncio.run(store.get("r1", CTX))
+    views["r1"] = delivery_view(running=True, interrupted=False, errored=False, error=None)
+    recovered = asyncio.run(store.get("r1", CTX))
+    assert interrupted.status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+    assert recovered.status.state == TaskState.TASK_STATE_WORKING
 
 
 def test_store_unknown_task_is_none():

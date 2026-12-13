@@ -317,6 +317,15 @@ class ConfigService:
         """
         return agents_a2a_internal_enabled()
 
+    def is_recover_on_start_enabled(self) -> bool:
+        """On startup, continue Definition and Delivery runs that a crash or
+        restart cut off mid-step (AGENTS_RECOVER_ON_START).
+
+        Off: such runs are shown as interrupted and wait for a user to recover
+        them. Errored runs always wait. See api/orchestrator_runs.py.
+        """
+        return recover_on_start_enabled()
+
     def load_sandbox_provider(self) -> str:
         """Load the configured sandbox provider, defaulting to 'e2b'."""
         env_provider = os.environ.get("SANDBOX_PROVIDER")
@@ -455,6 +464,10 @@ def _replace_by_env_var(value):
 
 def _env_flag(name: str) -> bool:
     return os.getenv(name, "false").lower() == "true"
+
+
+def recover_on_start_enabled() -> bool:
+    return _env_flag("AGENTS_RECOVER_ON_START")
 
 
 def agents_orchestrator_enabled() -> bool:

@@ -24,6 +24,7 @@ class TaskInput(TypedDict):
     wave: int
     task: dict
     agent_timeout_seconds: int
+    attempt: int  # 1 + earlier attempts of the task in this run
 
 
 def latest_results(results: List[dict], task_ids: List[str]) -> Dict[str, dict]:

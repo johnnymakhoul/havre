@@ -177,4 +177,48 @@ describe("Workflow page with AGENTS_DEFINITION", () => {
     );
     expect(screen.getByDisplayValue("Server Card")).toBeInTheDocument();
   });
+
+  it("offers Recover for an interrupted server run and continues it", async () => {
+    let interrupted = true;
+    fetchMock.mockImplementation((url, options = {}) => {
+      if (url.endsWith("/recover") && options.method === "POST") {
+        interrupted = false;
+        return Promise.resolve(
+          streamResponse(sse("interrupt", { stage: "project-objectives", reason: "review" })),
+        );
+      }
+      if (url.startsWith("/api/orchestrator/definition/runs/")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              runId: "run-1",
+              workflow: serverWorkflow(),
+              paused: !interrupted,
+              review: interrupted ? null : { stage: "project-objectives", reason: "review" },
+              running: false,
+              done: false,
+              interrupted,
+              errored: false,
+              error: null,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    localStorage.setItem("workflow", JSON.stringify(serverWorkflow()));
+    await act(async () => {
+      render(
+        <WorkflowPage prompts={[]} contexts={[]} featureToggleConfig={{ AGENTS_DEFINITION: true }} />,
+      );
+    });
+    await waitFor(() => expect(screen.getByText(/interrupted by a server restart/)).toBeInTheDocument());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Recover/i }));
+    });
+    expect(posts("/runs/run-1/recover")).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByTestId("run-recovery-alert")).not.toBeInTheDocument());
+  });
 });

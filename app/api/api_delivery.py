@@ -1,5 +1,5 @@
 # © 2024 Thoughtworks, Inc. | Licensed under the Apache License, Version 2.0  | See LICENSE.md file for permissions.
-"""/api/orchestrator/delivery: preview, start, resume and read server-run
+"""/api/orchestrator/delivery: preview, start, resume, recover and read server-run
 delivery of a project's WBS tasks in dependency waves. Registered only when
 AGENTS_DELIVERY is on.
 
@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from api.orchestrator_runs import GraphRuns
+from api.orchestrator_runs import ERRORED, INTERRUPTED, GraphRuns
 from orchestration.workflows.delivery.graph import DEFAULT_MAX_CONCURRENCY, GATE_ACTIONS
 from orchestration.workflows.delivery.planner import label, plan_waves, wbs_code
 from orchestration.workflows.delivery.task_runner import DEFAULT_AGENT_TIMEOUT_SECONDS
@@ -46,11 +46,16 @@ def task_summary(task: dict) -> dict:
     }
 
 
+def run_extra_config(values: dict) -> dict:
+    """What a resumed or recovered run is advanced with: its concurrency cap."""
+    return {"max_concurrency": values.get("max_concurrency") or DEFAULT_MAX_CONCURRENCY}
+
+
 class ApiDelivery:
     def __init__(self, app: FastAPI, delivery_graph, data_repository):
         self.graph = delivery_graph
         self.data_repository = data_repository
-        self.runs = GraphRuns(delivery_graph, name="delivery-run")
+        self.runs = GraphRuns(delivery_graph, name="delivery-run", owns=lambda values: "waves" in values)
 
         def project_of(project_id: Optional[str]) -> str:
             return project_id or data_repository.get_active_project_id()
@@ -84,12 +89,16 @@ class ApiDelivery:
             if request.action == "retry" and not snapshot.interrupts[0].value.get("failed"):
                 raise HTTPException(status_code=400, detail="No failed tasks to retry")
             self.runs.claim(run_id)
-            max_concurrency = snapshot.values.get("max_concurrency") or DEFAULT_MAX_CONCURRENCY
             return self.runs.stream(
                 run_id,
                 Command(resume={"action": request.action}),
-                {"max_concurrency": max_concurrency},
+                run_extra_config(snapshot.values),
             )
+
+        @app.post(f"{ROUTE}/runs/{{run_id}}/recover")
+        def recover_run(run_id: str):
+            snapshot = self.runs.snapshot(run_id)
+            return self.runs.recover(run_id, run_extra_config(snapshot.values))
 
         @app.get(f"{ROUTE}/runs/{{run_id}}")
         def get_run(run_id: str):
@@ -143,6 +152,7 @@ class ApiDelivery:
                     }
                 )
             waves.append(rows)
+        status, error = self.runs.status(run_id, snapshot)
         done = not snapshot.next and not running and not review
         return {
             "runId": run_id,
@@ -157,5 +167,8 @@ class ApiDelivery:
             "review": review,
             "running": running,
             "done": done,
+            "interrupted": status == INTERRUPTED,
+            "errored": status == ERRORED,
+            "error": error,
         }
 

@@ -13,6 +13,7 @@ waiting for review is an interrupt. Run with config["max_concurrency"] to cap
 how many tasks run at once."""
 from typing import List
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Send, interrupt
@@ -65,6 +66,7 @@ def build_delivery_graph(runner, data_repository, checkpointer):
     def sends(state: DeliveryState, task_ids: List[str]):
         tasks = tasks_by_id(state["project_id"])
         wave = state["wave_index"] + 1
+        results = state.get("results") or []
         return [
             Send(
                 "run_task",
@@ -75,6 +77,9 @@ def build_delivery_graph(runner, data_repository, checkpointer):
                     # runs started before the option existed get the default
                     "agent_timeout_seconds": state.get("agent_timeout_seconds")
                     or DEFAULT_AGENT_TIMEOUT_SECONDS,
+                    # the task's attempt in this run: a gate retry is the next one;
+                    # a recovered run reruns a cut-off attempt with its number
+                    "attempt": 1 + sum(1 for r in results if r.get("task_id") == task_id),
                 },
             )
             for task_id in task_ids
@@ -84,8 +89,10 @@ def build_delivery_graph(runner, data_repository, checkpointer):
     def fan_out(state: DeliveryState):
         return sends(state, state["wave_tasks"]) or "join"
 
-    def run_task(task_input: TaskInput):
+    def run_task(task_input: TaskInput, config: RunnableConfig):
         task = task_input["task"]
+        run_id = (config or {}).get("configurable", {}).get("thread_id")
+        attempt_key = f"{run_id}:{task['id']}:{task_input.get('attempt') or 1}" if run_id else None
         writer = get_stream_writer()
         writer({"type": "task_started", "task_id": task["id"]})
 
@@ -99,6 +106,7 @@ def build_delivery_graph(runner, data_repository, checkpointer):
                 on_log=on_log,
                 agent_timeout_seconds=task_input.get("agent_timeout_seconds")
                 or DEFAULT_AGENT_TIMEOUT_SECONDS,
+                attempt_key=attempt_key,
             )
         except Exception as error:  # one task failing must not stop its siblings
             outcome = {"success": False, "status": "failed", "error": str(error) or type(error).__name__}

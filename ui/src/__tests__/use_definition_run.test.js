@@ -176,4 +176,30 @@ describe("useDefinitionRun reconnect", () => {
     expect(result.current.running).toBe(false);
     expect(global.fetch).toHaveBeenCalledTimes(3);
   });
+
+  it("reports a stopped run and recovers it", async () => {
+    let current = { paused: false, review: null, interrupted: false, errored: true, error: "disk full" };
+    const fetchMock = vi.fn((url, options) => {
+      if (url.endsWith("/recover") && options?.method === "POST") {
+        current = { interrupted: false, errored: false, error: null };
+        return Promise.resolve(streamResponse([sse("interrupt", { stage: "objectives", reason: "review" })]));
+      }
+      return Promise.resolve(runResponse(current));
+    });
+    global.fetch = fetchMock;
+    const { result } = renderHook(() => useDefinitionRun({}));
+
+    await act(async () => {
+      await result.current.reconnect("run-1");
+    });
+    expect(result.current.stopped).toEqual({ interrupted: false, errored: true, error: "disk full" });
+
+    await act(async () => {
+      await result.current.recover();
+    });
+    const [url] = fetchMock.mock.calls.find(([, options]) => options?.method === "POST");
+    expect(url).toBe("/api/orchestrator/definition/runs/run-1/recover");
+    expect(result.current.stopped).toBeNull();
+    expect(result.current.review).toEqual({ stage: "objectives", reason: "review" });
+  });
 });

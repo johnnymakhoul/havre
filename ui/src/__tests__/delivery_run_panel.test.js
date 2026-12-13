@@ -184,6 +184,69 @@ describe("DeliveryRunPanel", () => {
   });
 });
 
+describe("DeliveryRunPanel recovery", () => {
+  const STOPPED = { ...RUN, paused: false, review: null, interrupted: true, errored: false, error: null };
+  let fetchMock;
+  let current;
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("delivery_run_p1", "run-9");
+    current = STOPPED;
+    fetchMock = vi.fn((url) => {
+      if (url.startsWith("/api/orchestrator/delivery/plan")) return Promise.resolve(json(PLAN));
+      if (url.endsWith("/recover")) {
+        current = { ...RUN, interrupted: false, errored: false, error: null };
+        return Promise.resolve(streamResponse(sse("task_started", { task_id: "t-3" }) + sse("interrupt", GATE)));
+      }
+      if (url.startsWith("/api/orchestrator/delivery/runs/")) return Promise.resolve(json(current));
+      return Promise.resolve(json([]));
+    });
+    global.fetch = fetchMock;
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("offers Recover for an interrupted run and continues it", async () => {
+    await act(async () => {
+      render(<DeliveryRunPanel projectId="p1" />);
+    });
+    await waitFor(() => expect(screen.getByText(/interrupted by a server restart/)).toBeInTheDocument());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Recover/i }));
+    });
+    const recovers = fetchMock.mock.calls.filter(
+      ([url, options]) => url === "/api/orchestrator/delivery/runs/run-9/recover" && options?.method === "POST",
+    );
+    expect(recovers).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText(/Wave 1 of 2 is ready for review/)).toBeInTheDocument());
+    expect(screen.queryByTestId("run-recovery-alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the error of an errored run", async () => {
+    current = { ...STOPPED, interrupted: false, errored: true, error: "tasks unreadable" };
+    await act(async () => {
+      render(<DeliveryRunPanel projectId="p1" />);
+    });
+    await waitFor(() => expect(screen.getByText(/stopped on an error/)).toBeInTheDocument());
+    expect(screen.getByText("tasks unreadable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Recover/i })).toBeInTheDocument();
+  });
+
+  it("offers no Recover for a paused run", async () => {
+    current = RUN;
+    await act(async () => {
+      render(<DeliveryRunPanel projectId="p1" />);
+    });
+    await waitFor(() => expect(screen.getByText(/Wave 1 of 2 is ready for review/)).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Recover/i })).not.toBeInTheDocument();
+  });
+});
+
 describe("Tasks page delivery toggle", () => {
   beforeEach(() => {
     localStorage.clear();

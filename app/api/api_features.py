@@ -3,7 +3,11 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 import os
 
-from config_service import agents_a2a_internal_enabled, agents_orchestrator_enabled
+from config_service import (
+    agents_a2a_internal_enabled,
+    agents_orchestrator_enabled,
+    recover_on_start_enabled,
+)
 
 
 class ApiFeatures:
@@ -28,6 +32,7 @@ class ApiFeatures:
                 == "true",
                 "AGENTS_ORCHESTRATOR": agents_orchestrator_enabled(),
                 "AGENTS_A2A_INTERNAL": agents_a2a_internal_enabled(),
+                "AGENTS_RECOVER_ON_START": recover_on_start_enabled(),
             }
 
             return JSONResponse(content=features)

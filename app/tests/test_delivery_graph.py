@@ -28,14 +28,16 @@ class FakeRunner:
         self.delay = delay
         self.started = []
         self.agent_timeouts = []
+        self.attempt_keys = []
         self.running = 0
         self.max_running = 0
         self.lock = threading.Lock()
 
-    def run(self, project_id, task, on_log=None, agent_timeout_seconds=None):
+    def run(self, project_id, task, on_log=None, agent_timeout_seconds=None, attempt_key=None):
         with self.lock:
             self.started.append(task["id"])
             self.agent_timeouts.append(agent_timeout_seconds)
+            self.attempt_keys.append(attempt_key)
             self.running += 1
             self.max_running = max(self.max_running, self.running)
         try:
