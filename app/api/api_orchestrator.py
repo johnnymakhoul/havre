@@ -1,5 +1,5 @@
 # © 2024 Thoughtworks, Inc. | Licensed under the Apache License, Version 2.0  | See LICENSE.md file for permissions.
-"""/api/orchestrator/definition: start, resume and read server-run Project
+"""/api/orchestrator/definition: start, resume, recover and read server-run Project
 Definition workflows. Registered only when AGENTS_DEFINITION is on.
 
 Runs stream server-sent events, `event: <type>` + `data: <json>`:
@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from api.orchestrator_runs import GraphRuns, sse  # noqa: F401 (sse re-exported)
+from api.orchestrator_runs import ERRORED, INTERRUPTED, GraphRuns, sse  # noqa: F401 (sse re-exported)
 from orchestration.workflows.definition.graph import REVIEW_ACTIONS
 from orchestration.workflows.definition.stages import StageCatalogue
 from orchestration.workflows.definition.workflow_record import is_finished, workflow_record
@@ -41,7 +41,9 @@ class ApiOrchestrator:
         self.graph = definition_graph
         self.catalogue = catalogue
         self.data_repository = data_repository
-        self.runs = GraphRuns(definition_graph, name="definition-run")
+        self.runs = GraphRuns(
+            definition_graph, name="definition-run", owns=lambda values: "stage_keys" in values
+        )
 
         @app.get(f"{ROUTE}/stages")
         def get_stages():
@@ -78,6 +80,10 @@ class ApiOrchestrator:
             decision = request.model_dump(exclude_none=True)
             return self.runs.stream(run_id, Command(resume=decision))
 
+        @app.post(f"{ROUTE}/runs/{{run_id}}/recover")
+        def recover_run(run_id: str):
+            return self.runs.recover(run_id)
+
         @app.get(f"{ROUTE}/runs/{{run_id}}")
         def get_run(run_id: str):
             return JSONResponse(self.read_run(run_id))
@@ -88,6 +94,7 @@ class ApiOrchestrator:
         state = snapshot.values
         review = snapshot.interrupts[0].value if snapshot.interrupts else None
         existing = self.data_repository.get_workflow(project_id=state["project_id"]) or {}
+        status, error = self.runs.status(run_id, snapshot)
         return {
             "runId": run_id,
             "workflow": workflow_record(
@@ -97,4 +104,7 @@ class ApiOrchestrator:
             "review": review,
             "running": self.runs.is_running(run_id),
             "done": is_finished(state),
+            "interrupted": status == INTERRUPTED,
+            "errored": status == ERRORED,
+            "error": error,
         }

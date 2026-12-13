@@ -31,6 +31,8 @@ services:
       AGENTS_DELIVERY: ${AGENTS_DELIVERY:-false}
       AGENTS_ORCHESTRATOR: ${AGENTS_ORCHESTRATOR:-false}
       AGENTS_A2A_INTERNAL: ${AGENTS_A2A_INTERNAL:-false}
+      # Continue runs a crash or redeploy cut off mid-step (else they wait for Recover).
+      AGENTS_RECOVER_ON_START: ${AGENTS_RECOVER_ON_START:-false}
       A2A_PUBLIC_BASE_URL: ${A2A_PUBLIC_BASE_URL:-http://localhost:8080}
     volumes:
       - ./app/config.yaml:/app/config.yaml

@@ -191,12 +191,22 @@ class CodeDevelopmentService:
         max_test_retries: int = 2,
         on_log: Optional[Callable[[str], None]] = None,
         base_on_predecessors: bool = True,
+        branch_name: Optional[str] = None,
+        attempt_key: Optional[str] = None,
+        existing_issue: Optional[Dict[str, Any]] = None,
+        on_issue: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
         """Execute a single WBS task inside a sandbox microVM, run tests, and open a Pull Request.
 
         base_on_predecessors: branch off a dependency's haiven/ branch when one
         exists (default). The delivery workflow passes False: its tasks branch
-        off the default branch, which holds the merged earlier waves."""
+        off the default branch, which holds the merged earlier waves.
+
+        For a delivery run's attempt, so that a rerun after a crash repeats no
+        side effects: branch_name is used instead of a timestamped name (and
+        force-pushed: only this attempt writes to it), existing_issue is reused
+        instead of creating an issue, on_issue is told about a created issue,
+        and attempt_key is recorded with the outcome."""
         deps = dependencies or []
         provider = self.get_sandbox_provider()
         gemini_key = self.get_gemini_api_key()
@@ -261,8 +271,10 @@ class CodeDevelopmentService:
             sandbox.run_command("mkdir -p /home/user/app", timeout=60)
 
             # 1. Create GitHub Issue & Clone Repository
-            github_issue_info = None
-            if gh_repo_url and gh_token:
+            github_issue_info = existing_issue
+            if github_issue_info:
+                log(f"📋 Reusing GitHub Issue #{github_issue_info.get('number')}: {github_issue_info.get('html_url')}")
+            if gh_repo_url and gh_token and not github_issue_info:
                 try:
                     log(f"Creating GitHub Issue for [{wbs_code or 'WBS'}] {title}...")
                     gh_client = GitHubService()
@@ -290,9 +302,12 @@ class CodeDevelopmentService:
                     log(
                         f"📋 Created GitHub Issue #{github_issue_info.get('number')}: {github_issue_info.get('html_url')}"
                     )
+                    if on_issue:
+                        on_issue(github_issue_info)
                 except Exception as issue_err:
                     log(f"Notice: Could not create GitHub Issue: {issue_err}")
 
+            if gh_repo_url and gh_token:
                 gh_owner, gh_repo = GitHubService.parse_repo_url(gh_repo_url)
                 default_branch = resolved_gh.get("defaultBranch", "main")
                 base_branch = default_branch
@@ -347,7 +362,7 @@ class CodeDevelopmentService:
                     else ""
                 )
                 ts = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
-                feature_branch = f"haiven/{issue_prefix}wbs-{clean_wbs}-{clean_title}-{ts}"
+                feature_branch = branch_name or f"haiven/{issue_prefix}wbs-{clean_wbs}-{clean_title}-{ts}"
 
                 if predecessor_branch_found:
                     log(f"Branching off predecessor '{predecessor_branch_found}' -> {feature_branch}")
@@ -498,8 +513,9 @@ class CodeDevelopmentService:
                         timeout=60,
                     )
                     log(f"Pushing {feature_branch} to GitHub...")
+                    force = " --force" if branch_name else ""
                     push_res = sandbox.run_command(
-                        f"cd /home/user/app && git push -u origin {feature_branch}",
+                        f"cd /home/user/app && git push{force} -u origin {feature_branch}",
                         timeout=90,
                     )
                     if push_res.exit_code == 0:
@@ -550,6 +566,8 @@ class CodeDevelopmentService:
                 "sandbox_id": sandbox_id,
                 "updated_at": int(time.time() * 1000),
             }
+            if attempt_key:
+                execution_record["attempt_key"] = attempt_key
 
             if self.data_repository and task_id:
                 try:
@@ -597,18 +615,51 @@ class CodeDevelopmentService:
 
     def set_task_status(self, project_id: Optional[str], task_id: str, status: str):
         """Set one task's status (e.g. in_progress when a delivery run starts it)."""
+        self.update_task(project_id, task_id, status=status)
+
+    def update_task(self, project_id: Optional[str], task_id: str, **fields):
+        """Set fields of one task."""
         if not self.data_repository:
             return
         with self._tasks_lock:
             target_proj = project_id or self.data_repository.get_active_project_id()
             tasks = self.data_repository.get_tasks(project_id=target_proj)
             updated = [
-                {**t, "status": status, "updatedAt": int(time.time() * 1000)}
+                {**t, **fields, "updatedAt": int(time.time() * 1000)}
                 if t.get("id") == task_id
                 else t
                 for t in tasks
             ]
             self.data_repository.save_tasks(project_id=target_proj, tasks=updated)
+
+    def get_task(self, project_id: Optional[str], task_id: str) -> Optional[Dict[str, Any]]:
+        """One task as currently stored, or None."""
+        if not self.data_repository:
+            return None
+        target_proj = project_id or self.data_repository.get_active_project_id()
+        for t in self.data_repository.get_tasks(project_id=target_proj) or []:
+            if t.get("id") == task_id:
+                return t
+        return None
+
+    def record_execution(self, project_id: Optional[str], task_id: str, execution_record: Dict[str, Any]):
+        """Record a task's execution outcome (and its status from it)."""
+        if self.data_repository and task_id:
+            self._update_task_in_repo(project_id, task_id, execution_record)
+
+    def find_open_pull_request(self, project_id: Optional[str], head_branch: str) -> Optional[Dict[str, Any]]:
+        """The project's open Pull Request from this branch, or None (also when
+        GitHub is not configured or cannot be reached)."""
+        resolved_gh = self.resolve_github_config(project_id, None)
+        if not resolved_gh or not resolved_gh.get("repoUrl") or not resolved_gh.get("token"):
+            return None
+        try:
+            return GitHubService().find_pull_request(
+                resolved_gh["repoUrl"], resolved_gh["token"], head_branch
+            )
+        except Exception as error:
+            HaivenLogger.get().warning(f"Could not look up a pull request for {head_branch}: {error}")
+            return None
 
     def _update_task_locked(
         self, project_id: Optional[str], task_id: str, execution_record: Dict[str, Any]

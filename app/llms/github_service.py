@@ -148,6 +148,25 @@ class GitHubService:
             "state": issue_data.get("state"),
         }
 
+    def find_pull_request(self, repo_url: str, token: str, head_branch: str) -> Optional[Dict[str, Any]]:
+        """The open Pull Request whose head is exactly this branch of the repo, or None."""
+        owner, repo = self.parse_repo_url(repo_url)
+        head = urllib.parse.quote(f"{owner}:{head_branch}", safe="")
+        pulls = self._make_request(f"/repos/{owner}/{repo}/pulls?state=open&head={head}", token=token)
+        for pr in pulls or []:
+            if (pr.get("head") or {}).get("ref") == head_branch:
+                return {
+                    "id": pr.get("id"),
+                    "number": pr.get("number"),
+                    "html_url": pr.get("html_url"),
+                    "title": pr.get("title"),
+                    "state": pr.get("state"),
+                    "draft": pr.get("draft", True),
+                    "head": head_branch,
+                    "base": (pr.get("base") or {}).get("ref"),
+                }
+        return None
+
     def create_draft_pr(
         self,
         repo_url: str,

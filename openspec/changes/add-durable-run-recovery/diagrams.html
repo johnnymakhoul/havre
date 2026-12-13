@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run recovery diagrams</title>
+<meta name="claude:search" content="UML diagrams of crash recovery for orchestrated workflow runs: a use case diagram, a sequence diagram of recovering an interrupted delivery run, activity diagrams for the startup scan and an idempotent task attempt, and a state machine of run states. Hand-drawn SVG on a steel-grey technical page with red marking the crash and recovery path. Also known as an architecture explainer or design diagrams.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--panel:light-dark(#d5dbe0,#22272c);--ink:light-dark(#0b0d0f,#eef1f3);--soft:light-dark(#4a535b,#a9b2ba);--box:light-dark(#ffffff,#1b1f23);--red:light-dark(#d81f14,#ff5247)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+header.band{background:var(--panel)}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;line-height:1.05;margin:0 0 12px}
+h1{font-size:clamp(32px,5vw,48px)}
+h2{font-size:clamp(24px,3vw,32px)}
+p{max-width:70ch;margin:0 0 12px}
+.lede{font-size:17px;color:var(--ink)}
+nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:20px}
+nav a{color:var(--ink);font-weight:600;text-decoration:none;border-bottom:2px solid var(--red);padding:6px 0;min-height:44px;display:inline-flex;align-items:center}
+nav a:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+section:nth-of-type(even){background:var(--panel)}
+figure{margin:16px 0 0}
+.wrap{overflow-x:auto;background:var(--box);border-radius:6px;padding:12px}
+svg{display:block;width:100%;height:auto;color:var(--ink);font:12.5px Inter,system-ui,sans-serif}
+.wide svg{min-width:900px}
+.mid svg{min-width:700px}
+figcaption{color:var(--soft);font-size:14px;margin-top:10px;max-width:90ch}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:24px}
+.two figure{margin:0}
+code{font-size:14px;overflow-wrap:anywhere}
+svg .b{fill:var(--box);stroke:currentColor;stroke-width:1.4}
+svg .bp{fill:var(--panel);stroke:currentColor;stroke-width:1.4}
+svg .r{stroke:var(--red)}
+svg .rf{fill:var(--red)}
+svg .rt{fill:var(--red)}
+svg .t{fill:currentColor}
+svg .s{fill:var(--soft)}
+svg .l{stroke:currentColor;stroke-width:1.4;fill:none}
+svg .d{stroke:currentColor;stroke-width:1.2;fill:none;stroke-dasharray:6 5}
+svg .life{stroke:var(--soft);stroke-width:1;stroke-dasharray:4 5}
+svg .h{font-weight:600}
+svg text{dominant-baseline:middle}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="in">
+  <h1>Run recovery, in four diagrams</h1>
+  <p class="lede">How Definition and Delivery runs survive a crash: every step is saved before the next, a run cut off mid-step reads back as <strong>interrupted</strong>, and recovering it reruns only the unfinished step, without opening a second pull request.</p>
+  <nav aria-label="Diagrams">
+   <a href="#use-cases">Use cases</a>
+   <a href="#sequence">Recover sequence</a>
+   <a href="#activity">Activity flows</a>
+   <a href="#states">Run states</a>
+  </nav>
+ </div>
+</header>
+
+<section class="band" id="use-cases">
+ <div class="in">
+  <h2>Who recovers a run, and what it pulls in</h2>
+  <p>Reviewers recover from the run's page; an operator can let the server do it at boot. Both paths rerun the cut-off delivery task, which reuses whatever that attempt already produced.</p>
+  <figure class="wrap mid">
+   <svg viewBox="0 0 960 500" role="img" aria-label="Use case diagram: Reviewer sees run status and recovers a stopped run; A2A client reads task state; Operator enables recovery on startup; both recover paths include rerunning a delivery task once, which is extended by reusing its outcome, pull request or issue from GitHub.">
+    <defs>
+     <marker id="ua" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    </defs>
+    <rect x="170" y="24" width="620" height="460" rx="8" class="bp"/>
+    <text x="190" y="48" class="t h">Haiven orchestrated runs</text>
+
+    <!-- actors -->
+    <g class="l"><circle cx="70" cy="118" r="11"/><path d="M70 129v32M50 140h40M70 161l-16 22M70 161l16 22"/></g>
+    <text x="70" y="200" text-anchor="middle" class="t h">Reviewer</text>
+    <g class="l"><circle cx="70" cy="358" r="11"/><path d="M70 369v32M50 380h40M70 401l-16 22M70 401l16 22"/></g>
+    <text x="70" y="440" text-anchor="middle" class="t h">A2A client</text>
+    <text x="70" y="456" text-anchor="middle" class="s">coordinator</text>
+    <g class="l"><circle cx="890" cy="78" r="11"/><path d="M890 89v32M870 100h40M890 121l-16 22M890 121l16 22"/></g>
+    <text x="890" y="160" text-anchor="middle" class="t h">Operator</text>
+    <rect x="830" y="330" width="116" height="50" rx="4" class="b"/>
+    <text x="888" y="348" text-anchor="middle" class="t h">«system»</text>
+    <text x="888" y="366" text-anchor="middle" class="t">GitHub</text>
+
+    <!-- use cases -->
+    <ellipse cx="330" cy="110" rx="118" ry="30" class="b"/>
+    <text x="330" y="110" text-anchor="middle" class="t">See interrupted / errored</text>
+    <ellipse cx="330" cy="230" rx="118" ry="30" class="b r" stroke-width="2"/>
+    <text x="330" y="230" text-anchor="middle" class="t h">Recover a stopped run</text>
+    <ellipse cx="330" cy="400" rx="118" ry="30" class="b"/>
+    <text x="330" y="400" text-anchor="middle" class="t">Read A2A task state</text>
+    <ellipse cx="640" cy="110" rx="118" ry="30" class="b r" stroke-width="2"/>
+    <text x="640" y="110" text-anchor="middle" class="t h">Recover on startup</text>
+    <ellipse cx="640" cy="250" rx="118" ry="30" class="b"/>
+    <text x="640" y="250" text-anchor="middle" class="t">Rerun a delivery task once</text>
+    <ellipse cx="640" cy="400" rx="118" ry="30" class="b"/>
+    <text x="640" y="392" text-anchor="middle" class="t">Reuse its outcome,</text>
+    <text x="640" y="408" text-anchor="middle" class="t">pull request or issue</text>
+
+    <!-- associations -->
+    <path class="l" d="M92 132L213 112M92 140L213 226M92 382L213 398M868 96L758 108M758 258L830 344"/>
+    <text x="862" y="62" text-anchor="end" class="s">AGENTS_RECOVER_ON_START</text>
+
+    <!-- include / extend -->
+    <path class="d" d="M446 236L524 246" marker-end="url(#ua)"/>
+    <text x="486" y="226" text-anchor="middle" class="s">«include»</text>
+    <path class="d" d="M640 140V218" marker-end="url(#ua)"/>
+    <text x="680" y="180" text-anchor="start" class="s">«include»</text>
+    <path class="d" d="M640 370V282" marker-end="url(#ua)"/>
+    <text x="680" y="326" text-anchor="start" class="s">«extend»</text>
+   </svg>
+   <figcaption>Recovery is one use case reached two ways: by a reviewer's Recover button or by <code>AGENTS_RECOVER_ON_START</code> at boot. Both include rerunning the cut-off delivery task, which reuses that attempt's outcome, pull request or issue when they exist.</figcaption>
+  </figure>
+ </div>
+</section>
+
+<section class="band" id="sequence">
+ <div class="in">
+  <h2>Recovering a run killed mid-wave</h2>
+  <p>Wave 2 had t-2 finished and t-3 running when the process died. The page reads the run as interrupted; Recover resumes the graph with no input, so LangGraph loads t-2's saved write and runs only t-3.</p>
+  <figure class="wrap wide">
+   <svg viewBox="0 0 1180 900" role="img" aria-label="Sequence diagram: the UI reads the run, GraphRuns derives interrupted from the checkpoint; on Recover, GraphRuns claims the run and streams the graph with no input; the graph loads the checkpoint with t-2's write, runs only t-3 under the same attempt key, the runner finds no recorded outcome and no open pull request, executes on the same branch and issue, the write is saved synchronously and the run stops at the wave 2 review.">
+    <defs>
+     <marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="sr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="rf"/></marker>
+    </defs>
+    <g id="heads"></g>
+    <g id="msgs"></g>
+   </svg>
+   <figcaption>The key moves are the three marked in red: <code>recover</code> refuses anything not interrupted or errored (409), <code>stream(None, durability="sync")</code> resumes from the last checkpoint, and the task reruns under its original attempt key <code>run:t-3:1</code>, so its branch name and issue are the same as before the crash. Code: <code>api/orchestrator_runs.py</code>, <code>workflows/delivery/task_runner.py</code>.</figcaption>
+  </figure>
+ </div>
+</section>
+
+<section class="band" id="activity">
+ <div class="in">
+  <h2>What the server decides, step by step</h2>
+  <p>Left: the scan that runs once at startup. Right: what a delivery task does before any side effect, so a rerun under the same attempt key never duplicates work.</p>
+  <div class="two">
+   <figure class="wrap">
+    <svg viewBox="0 0 520 650" role="img" aria-label="Activity diagram of startup recovery: list thread ids, skip threads that are not this workflow's runs or not interrupted; for interrupted runs, if the toggle is on claim and start the run in the background, otherwise log it for a user; startup continues when no threads remain.">
+     <defs>
+      <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     </defs>
+     <circle cx="260" cy="22" r="9" class="t"/>
+     <path class="l" d="M260 31V50" marker-end="url(#aa)"/>
+     <rect x="140" y="52" width="240" height="40" rx="18" class="b"/>
+     <text x="260" y="72" text-anchor="middle" class="t">List root thread ids (SQLite)</text>
+     <path class="l" d="M260 92V108" marker-end="url(#aa)"/>
+
+     <path d="M260 110L340 140L260 170L180 140z" class="b"/>
+     <text x="260" y="140" text-anchor="middle" class="t">Another thread?</text>
+     <path class="l" d="M340 140H440" marker-end="url(#aa)"/>
+     <text x="370" y="128" class="s">no</text>
+     <circle cx="452" cy="140" r="11" class="l"/><circle cx="452" cy="140" r="6" class="t"/>
+     <text x="452" y="168" text-anchor="middle" class="s">startup goes on</text>
+     <path class="l" d="M260 170V198" marker-end="url(#aa)"/>
+     <text x="270" y="186" class="s">yes</text>
+
+     <path d="M260 200L350 230L260 260L170 230z" class="b"/>
+     <text x="260" y="230" text-anchor="middle" class="t">Its own run?</text>
+     <path class="l" d="M170 230H40"/>
+     <text x="160" y="218" text-anchor="end" class="s">no</text>
+     <path class="l" d="M260 260V288" marker-end="url(#aa)"/>
+
+     <path d="M260 290L350 320L260 350L170 320z" class="b"/>
+     <text x="260" y="320" text-anchor="middle" class="t">Interrupted?</text>
+     <path class="l" d="M170 320H40"/>
+     <text x="160" y="308" text-anchor="end" class="s">no</text>
+     <path class="l" d="M260 350V378" marker-end="url(#aa)"/>
+
+     <path d="M260 380L360 410L260 440L160 410z" class="b"/>
+     <text x="260" y="410" text-anchor="middle" class="t">Toggle on?</text>
+     <path class="l" d="M360 410H400V448" marker-end="url(#aa)"/>
+     <text x="372" y="398" class="s">no</text>
+     <rect x="330" y="450" width="170" height="40" rx="18" class="b"/>
+     <text x="415" y="470" text-anchor="middle" class="t">Log: recover on its page</text>
+     <path class="l" d="M260 440V468" marker-end="url(#aa)"/>
+     <text x="270" y="456" class="s">yes</text>
+
+     <rect x="150" y="470" width="160" height="40" rx="18" class="b"/>
+     <text x="230" y="490" text-anchor="middle" class="t">Claim the run</text>
+     <path class="l" d="M230 510V528" marker-end="url(#aa)"/>
+     <rect x="110" y="530" width="240" height="40" rx="18" class="b r" stroke-width="2"/>
+     <text x="230" y="550" text-anchor="middle" class="t h">start(None) on a worker thread</text>
+
+     <path class="l" d="M230 570V610H40V140H178" marker-end="url(#aa)"/>
+     <path class="l" d="M415 490V610H230"/>
+     <text x="48" y="630" class="s">next thread</text>
+    </svg>
+    <figcaption>Startup scan (<code>GraphRuns.recover_on_start</code>). Each workflow keeps only its own runs from the shared checkpoint file (coordinator chats and the other workflow are skipped), and paused, done and errored runs are left alone. Errored runs are never restarted on their own, because their error is likely to repeat.</figcaption>
+   </figure>
+
+   <figure class="wrap">
+    <svg viewBox="0 0 520 700" role="img" aria-label="Activity diagram of a delivery task attempt: compute the attempt key; if an outcome is recorded for that key, reuse it; else if a pull request is open on the attempt branch, record success with it; else save the attempt with its issue, execute on the attempt branch reusing the issue, save a newly created issue at once, force-push and open the pull request, and record the outcome with the key.">
+     <defs>
+      <marker id="ba" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     </defs>
+     <circle cx="230" cy="22" r="9" class="t"/>
+     <path class="l" d="M230 31V48" marker-end="url(#ba)"/>
+     <rect x="100" y="50" width="260" height="40" rx="18" class="b"/>
+     <text x="230" y="70" text-anchor="middle" class="t">key = run : task : attempt</text>
+     <path class="l" d="M230 90V108" marker-end="url(#ba)"/>
+
+     <path d="M230 110L320 140L230 170L140 140z" class="b"/>
+     <text x="230" y="134" text-anchor="middle" class="t">Outcome recorded</text>
+     <text x="230" y="150" text-anchor="middle" class="t">for this key?</text>
+     <path class="l" d="M320 140H358" marker-end="url(#ba)"/>
+     <text x="330" y="128" class="s">yes</text>
+     <rect x="360" y="120" width="150" height="40" rx="18" class="b"/>
+     <text x="435" y="140" text-anchor="middle" class="t">Reuse the outcome</text>
+     <path class="l" d="M230 170V198" marker-end="url(#ba)"/>
+     <text x="240" y="186" class="s">no</text>
+
+     <path d="M230 200L320 230L230 260L140 230z" class="b"/>
+     <text x="230" y="224" text-anchor="middle" class="t">Open PR on the</text>
+     <text x="230" y="240" text-anchor="middle" class="t">attempt branch?</text>
+     <path class="l" d="M320 230H358" marker-end="url(#ba)"/>
+     <text x="330" y="218" class="s">yes</text>
+     <rect x="360" y="210" width="150" height="40" rx="18" class="b"/>
+     <text x="435" y="230" text-anchor="middle" class="t">Record it as success</text>
+     <path class="l" d="M230 260V288" marker-end="url(#ba)"/>
+     <text x="240" y="276" class="s">no</text>
+
+     <rect x="100" y="290" width="260" height="40" rx="18" class="b"/>
+     <text x="230" y="310" text-anchor="middle" class="t">Save deliveryAttempt {key, issue}</text>
+     <path class="l" d="M230 330V358" marker-end="url(#ba)"/>
+     <rect x="90" y="360" width="280" height="40" rx="18" class="b r" stroke-width="2"/>
+     <text x="230" y="380" text-anchor="middle" class="t h">execute_task(same branch, same issue)</text>
+     <path class="l" d="M230 400V418" marker-end="url(#ba)"/>
+
+     <path d="M230 420L310 450L230 480L150 450z" class="b"/>
+     <text x="230" y="450" text-anchor="middle" class="t">New issue?</text>
+     <path class="l" d="M150 450H132" marker-end="url(#ba)"/>
+     <text x="140" y="436" text-anchor="end" class="s">yes</text>
+     <rect x="10" y="430" width="120" height="40" rx="18" class="b"/>
+     <text x="70" y="450" text-anchor="middle" class="t">on_issue: save it</text>
+     <path class="l" d="M70 470V500H230"/>
+     <path class="l" d="M230 480V518" marker-end="url(#ba)"/>
+     <text x="240" y="492" class="s">no</text>
+
+     <rect x="100" y="520" width="260" height="40" rx="18" class="b"/>
+     <text x="230" y="540" text-anchor="middle" class="t">push --force, open draft PR</text>
+     <path class="l" d="M230 560V578" marker-end="url(#ba)"/>
+     <rect x="100" y="580" width="260" height="40" rx="18" class="b"/>
+     <text x="230" y="600" text-anchor="middle" class="t">Record outcome + attempt_key</text>
+     <path class="l" d="M230 620V652" marker-end="url(#ba)"/>
+     <path class="l" d="M435 160V190H490V664H244" marker-end="url(#ba)"/>
+     <path class="l" d="M435 250V270H490"/>
+     <circle cx="230" cy="664" r="11" class="l"/><circle cx="230" cy="664" r="6" class="t"/>
+     <text x="230" y="690" text-anchor="middle" class="s">return outcome to run_task</text>
+    </svg>
+    <figcaption>One task attempt (<code>DeliveryTaskRunner._run_attempt</code>). A gate <code>retry</code> gets the next attempt number, so it builds a fresh branch and pull request; only a rerun of the same attempt takes the reuse paths.</figcaption>
+   </figure>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="states">
+ <div class="in">
+  <h2>Five run states, all read from the checkpoint</h2>
+  <p>Nothing stores the state: it is worked out from the LangGraph snapshot each time the run is read, so a crash can never leave a stale flag behind.</p>
+  <figure class="wrap wide">
+   <svg viewBox="0 0 1000 450" role="img" aria-label="State machine: a run starts running; it moves to paused at a review gate and back on resume; to done when the last step ends; to errored when a step raises; to interrupted when the process dies; interrupted and errored return to running on recover, and interrupted also on startup with the toggle on. A2A shows running as working, paused and interrupted as input-required, errored as failed, done as completed.">
+    <defs>
+     <marker id="ta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="tr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="rf"/></marker>
+    </defs>
+    <circle cx="40" cy="210" r="9" class="t"/>
+    <path class="l" d="M49 210H128" marker-end="url(#ta)"/>
+    <text x="88" y="196" text-anchor="middle" class="s">start</text>
+
+    <rect x="130" y="176" width="170" height="68" rx="16" class="b"/>
+    <text x="215" y="200" text-anchor="middle" class="t h">running</text>
+    <text x="215" y="222" text-anchor="middle" class="s">in _running set</text>
+    <text x="215" y="236" text-anchor="middle" class="s">A2A: working</text>
+
+    <rect x="440" y="30" width="170" height="68" rx="16" class="b"/>
+    <text x="525" y="52" text-anchor="middle" class="t h">paused</text>
+    <text x="525" y="74" text-anchor="middle" class="s">snapshot.interrupts</text>
+    <text x="525" y="88" text-anchor="middle" class="s">A2A: input-required</text>
+
+    <rect x="780" y="176" width="150" height="68" rx="16" class="b"/>
+    <text x="855" y="200" text-anchor="middle" class="t h">done</text>
+    <text x="855" y="222" text-anchor="middle" class="s">snapshot.next empty</text>
+    <text x="855" y="236" text-anchor="middle" class="s">A2A: completed</text>
+    <path class="l" d="M930 210H958" marker-end="url(#ta)"/>
+    <circle cx="972" cy="210" r="11" class="l"/><circle cx="972" cy="210" r="6" class="t"/>
+
+    <rect x="440" y="310" width="170" height="68" rx="16" class="b r" stroke-width="2"/>
+    <text x="525" y="332" text-anchor="middle" class="rt h">interrupted</text>
+    <text x="525" y="354" text-anchor="middle" class="s">next pending, no error</text>
+    <text x="525" y="368" text-anchor="middle" class="s">A2A: input-required</text>
+
+    <rect x="740" y="310" width="170" height="68" rx="16" class="b"/>
+    <text x="825" y="332" text-anchor="middle" class="t h">errored</text>
+    <text x="825" y="354" text-anchor="middle" class="s">tasks[i].error set</text>
+    <text x="825" y="368" text-anchor="middle" class="s">A2A: failed</text>
+
+    <!-- running <-> paused -->
+    <path class="l" d="M260 176C300 110 360 70 438 60" marker-end="url(#ta)"/>
+    <text x="300" y="104" text-anchor="end" class="s">interrupt() at a gate</text>
+    <path class="l" d="M440 86C370 100 320 140 290 174" marker-end="url(#ta)"/>
+    <text x="392" y="130" class="s">resume(action)</text>
+
+    <!-- running -> done -->
+    <path class="l" d="M300 210H778" marker-end="url(#ta)"/>
+    <text x="640" y="198" text-anchor="middle" class="s">last step ends, or stop</text>
+
+    <!-- running -> errored -->
+    <path class="l" d="M300 232C480 250 650 270 760 308" marker-end="url(#ta)"/>
+    <text x="700" y="258" text-anchor="middle" class="s">a step raises</text>
+
+    <!-- running <-> interrupted -->
+    <path class="l r" stroke-width="2" d="M250 244C290 300 360 330 438 338" marker-end="url(#tr)"/>
+    <text x="335" y="276" class="rt">process dies mid-step</text>
+    <path class="l r" stroke-width="2" d="M440 364C320 370 220 330 196 246" marker-end="url(#tr)"/>
+    <text x="222" y="388" class="rt">recover, or start-up with the toggle</text>
+
+    <!-- errored -> running -->
+    <path class="l r" stroke-width="2" d="M825 378V420H160V246" marker-end="url(#tr)"/>
+    <text x="700" y="410" text-anchor="middle" class="rt">recover</text>
+   </svg>
+   <figcaption>Interrupted and errored are new: before this change both fell through to "failed". Interrupted (red) means the server went away mid-step; errored means a step raised and its error is shown. Recover moves either back to running; only interrupted runs are restarted at boot.</figcaption>
+  </figure>
+ </div>
+</section>
+
+<script>
+{
+ const svg = document.querySelector('#sequence svg');
+ const NS = 'http://www.w3.org/2000/svg';
+ const lanes = [
+  ['UI', 'Delivery panel', 80],
+  ['ApiDelivery', 'HTTP routes', 245],
+  ['GraphRuns', 'runs + status', 415],
+  ['LangGraph', 'delivery graph', 590],
+  ['SQLite', 'checkpoints, tasks', 760],
+  ['TaskRunner', 'per attempt', 925],
+  ['GitHub', 'and sandbox', 1090]
+ ];
+ const x = Object.fromEntries(lanes.map(([n,, cx]) => [n, cx]));
+ const el = (tag, attrs, text) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+ };
+ const heads = svg.querySelector('#heads');
+ for (const [name, sub, cx] of lanes) {
+  heads.append(el('rect', {x: cx - 72, y: 12, width: 144, height: 46, rx: 6, class: 'bp'}));
+  heads.append(el('text', {x: cx, y: 29, 'text-anchor': 'middle', class: 't h'}, name));
+  heads.append(el('text', {x: cx, y: 46, 'text-anchor': 'middle', class: 's'}, sub));
+  heads.append(el('line', {x1: cx, y1: 58, x2: cx, y2: 888, class: 'life'}));
+ }
+ // [from, to, label, kind] kind: c call, r return, R red call, s self, n note
+ const steps = [
+  ['UI', 'ApiDelivery', 'GET /runs/{id}', 'c'],
+  ['ApiDelivery', 'GraphRuns', 'status(id, snapshot)', 'c'],
+  ['GraphRuns', 'SQLite', 'get_state', 'c'],
+  ['SQLite', 'GraphRuns', 'next = [run_task], no interrupt, no error', 'r'],
+  ['GraphRuns', 'ApiDelivery', 'INTERRUPTED', 'r'],
+  ['ApiDelivery', 'UI', 'interrupted: true → Recover button', 'r'],
+  ['UI', 'UI', 'User presses Recover', 'n'],
+  ['UI', 'ApiDelivery', 'POST /runs/{id}/recover', 'c'],
+  ['ApiDelivery', 'GraphRuns', 'recover(id, max_concurrency)', 'c'],
+  ['GraphRuns', 'GraphRuns', 'claim, 409 unless interrupted/errored', 'S'],
+  ['GraphRuns', 'LangGraph', 'stream(None, durability="sync")', 'R'],
+  ['LangGraph', 'SQLite', 'load checkpoint + pending writes', 'c'],
+  ['SQLite', 'LangGraph', 't-2 written, t-3 pending', 'r'],
+  ['LangGraph', 'TaskRunner', 'run(t-3, key run:t-3:1)', 'R'],
+  ['TaskRunner', 'SQLite', 'outcome recorded for key?', 'c'],
+  ['SQLite', 'TaskRunner', 'no', 'r'],
+  ['TaskRunner', 'GitHub', 'open PR on attempt branch?', 'c'],
+  ['GitHub', 'TaskRunner', 'none', 'r'],
+  ['TaskRunner', 'GitHub', 'execute_task: same branch, same issue', 'c'],
+  ['TaskRunner', 'LangGraph', 'outcome', 'r'],
+  ['LangGraph', 'SQLite', 'save write before next step', 'c'],
+  ['LangGraph', 'GraphRuns', 'interrupt: wave 2 review', 'r'],
+  ['GraphRuns', 'UI', 'SSE interrupt, then release(id)', 'r']
+ ];
+ const msgs = svg.querySelector('#msgs');
+ let y = 92;
+ for (const [from, to, label, kind] of steps) {
+  if (kind === 'n') {
+   msgs.append(el('rect', {x: 20, y: y - 13, width: 1140, height: 26, rx: 4, class: 'bp'}));
+   msgs.append(el('text', {x: 590, y, 'text-anchor': 'middle', class: 't h'}, label));
+   y += 38;
+   continue;
+  }
+  const red = kind === 'R' || kind === 'S';
+  if (kind === 'S') {
+   const cx = x[from];
+   msgs.append(el('path', {d: `M${cx} ${y - 8}H${cx + 40}V${y + 10}H${cx + 4}`, class: 'l r', 'stroke-width': 2, 'marker-end': 'url(#sr)'}));
+   msgs.append(el('text', {x: cx + 48, y: y + 1, class: 'rt'}, label));
+   y += 40;
+   continue;
+  }
+  const x1 = x[from], x2 = x[to];
+  const dir = x2 > x1 ? 1 : -1;
+  const line = el('line', {x1, y1: y, x2: x2 - dir * 2, y2: y, class: kind === 'r' ? 'd' : 'l', 'marker-end': red ? 'url(#sr)' : 'url(#sa)'});
+  if (red) { line.setAttribute('class', 'l r'); line.setAttribute('stroke-width', 2); }
+  msgs.append(line);
+  msgs.append(el('text', {x: (x1 + x2) / 2, y: y - 10, 'text-anchor': 'middle', class: red ? 'rt h' : (kind === 'r' ? 's' : 't')}, label));
+  y += 34;
+ }
+}
+</script>
+</body>
+</html>
