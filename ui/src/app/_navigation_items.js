@@ -61,6 +61,7 @@ export const PROJECT_SECTION_OPTIONS = [
 export const initialiseMenuCategoriesForSidebar = (
   isThoughtworksInstance,
   projectSections = null,
+  { orchestrator = false } = {}, // AGENTS_ORCHESTRATOR: the Haiven coordinator chat
 ) => {
   const isSectionEnabled = (sectionKey) => {
     if (!Array.isArray(projectSections)) {
@@ -270,6 +271,13 @@ export const initialiseMenuCategoriesForSidebar = (
     },
   };
 
+  if (orchestrator) {
+    categories.haiven = {
+      key: "haiven",
+      label: <Link href="/haiven">Haiven Coordinator</Link>,
+      icon: <RiCompasses2Line style={{ fontSize: "large" }} />,
+    };
+  }
   if (isThoughtworksInstance) {
     addThoughtworksMenuItems(categories);
   }

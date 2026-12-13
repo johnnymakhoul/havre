@@ -181,3 +181,22 @@ class KnowledgeBaseDocuments:
 
         documents = [doc for doc, _ in documents_with_scores]
         return documents
+
+    def similarity_search_on_multiple_documents_with_scores(
+        self,
+        query: str,
+        document_keys: List[str],
+        k: int = 5,
+    ) -> List[Tuple[Document, float]]:
+        """Like similarity_search_on_multiple_documents, but keeps each result's score.
+
+        Scores are vector distances: lower means closer to the query.
+        """
+        documents_with_scores = []
+        for document_key in document_keys:
+            documents_with_scores.extend(
+                self._similarity_search_on_single_document_with_scores(
+                    query, document_key, k
+                )
+            )
+        return sorted(documents_with_scores, key=lambda pair: pair[1])

@@ -197,6 +197,12 @@ embeddings:
       model: text-embedding-ada-002
       api_key: ${OPENAI_API_KEY}
 
+  - id: gemini-embedding
+    name: Gemini Embedding 001
+    provider: GCP
+    config:
+      model: gemini/gemini-embedding-001
+
   - id: amazon.titan-text-express-v1
     name: Titan text Embedding on AWS
     provider: AWS

@@ -19,6 +19,8 @@ const Citations = ({ citations }) => {
         renderItem={(citation) => {
           // Handle both string URLs and object citations
           const url = typeof citation === "string" ? citation : citation.url;
+          const label =
+            typeof citation === "string" ? citation : citation.title || url;
 
           if (!url) return null;
 
@@ -38,7 +40,7 @@ const Citations = ({ citations }) => {
                     rel="noopener noreferrer"
                     style={{ fontSize: "12px", lineHeight: "1.2" }}
                   >
-                    {url}
+                    {label}
                   </a>
                 </li>
               </ul>

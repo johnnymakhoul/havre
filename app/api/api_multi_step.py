@@ -4,6 +4,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 from api.api_basics import HaivenBaseApi, PromptRequestBody
 from logger import HaivenLogger
+from prompts.prompt_request import follow_up_user_input
 
 
 class TitleContent(BaseModel):
@@ -30,12 +31,6 @@ class ExploreRequest(PromptRequestBody):
 
 
 class ApiMultiStep(HaivenBaseApi):
-    def _concat_scenarios(self, promptinput: FollowUpRequest):
-        return [
-            f"**{pair.title}**\n**REVISED BY ME:** {pair.content}"
-            for pair in promptinput.scenarios
-        ]
-
     def __init__(self, app, chat_session_memory, model_key, prompt_list):
         super().__init__(app, chat_session_memory, model_key, prompt_list)
 
@@ -53,18 +48,12 @@ class ApiMultiStep(HaivenBaseApi):
                 stream_fn = self.stream_text_chat
                 prompts = self.prompt_list
 
-                user_input = prompt_data.userinput
-                if prompt_data.previous_promptid is not None:
-                    output_framing = prompts.get(
-                        prompt_data.previous_promptid
-                    ).metadata.get("output_framing", "")
-
-                    user_input = f"""
-                        {prompt_data.userinput}
-                        
-                        {output_framing}
-                        {self._concat_scenarios(prompt_data)}
-                    """
+                user_input = follow_up_user_input(
+                    prompts,
+                    prompt_data.previous_promptid,
+                    prompt_data.userinput,
+                    [(pair.title, pair.content) for pair in prompt_data.scenarios],
+                )
 
                 rendered_prompt, _ = prompts.render_prompt(
                     prompt_choice=prompt_data.promptid,

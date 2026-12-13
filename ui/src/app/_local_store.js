@@ -1138,6 +1138,29 @@ export const saveProjectWorkflow = (workflow, projectId = null) => {
   }
 };
 
+// Keep a workflow the server already holds (a server-run definition workflow)
+// in the local cache and tell open screens, without posting it back.
+export const cacheProjectWorkflow = (workflow, projectId = null) => {
+  try {
+    const activeId = projectId || getActiveProjectId();
+    localStorage.setItem(
+      getWorkflowStorageKey(activeId),
+      JSON.stringify(workflow),
+    );
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("update-workflow", {
+          detail: { workflow, projectId: activeId },
+        }),
+      );
+    }
+    return workflow;
+  } catch (e) {
+    console.error("Failed to cache project workflow", e);
+    return workflow;
+  }
+};
+
 export const deleteProjectWorkflow = (projectId = null) => {
   try {
     const activeId = projectId || getActiveProjectId();

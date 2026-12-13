@@ -3,8 +3,31 @@ import os
 
 from langchain_community.embeddings import BedrockEmbeddings, OllamaEmbeddings
 from langchain_community.vectorstores import FAISS
+from langchain_core.embeddings import Embeddings
 from langchain_openai import AzureOpenAIEmbeddings, OpenAIEmbeddings
 from embeddings.model import EmbeddingModel
+from llms.litellm_wrapper import llmEmbedding
+
+
+class LiteLLMEmbeddings(Embeddings):
+    """LangChain embeddings backed by litellm, e.g. model="gemini/gemini-embedding-001"."""
+
+    BATCH_SIZE = 100
+
+    def __init__(self, model: str):
+        self.model = model
+
+    def embed_documents(self, texts):
+        vectors = []
+        for start in range(0, len(texts), self.BATCH_SIZE):
+            response = llmEmbedding(
+                model=self.model, input=texts[start : start + self.BATCH_SIZE]
+            )
+            vectors.extend(item["embedding"] for item in response.data)
+        return vectors
+
+    def embed_query(self, text):
+        return self.embed_documents([text])[0]
 
 
 class EmbeddingsClient:
@@ -24,6 +47,11 @@ class EmbeddingsClient:
             self.__embeddings_provider = OllamaEmbeddings(
                 base_url=os.getenv("OLLAMA_HOST", "http://localhost:11434"),
                 model=self.embedding_model.config.get("model"),
+            )
+        elif self.embedding_model.provider.lower() == "gcp":
+            self._validate_config_key("model")
+            self.__embeddings_provider = LiteLLMEmbeddings(
+                model=self.embedding_model.config.get("model")
             )
         else:
             raise ValueError(f"Provider {self.embedding_model.provider} not supported")

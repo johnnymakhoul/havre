@@ -22,3 +22,7 @@ app/cli
 app/devscripts
 app/dev.py
 docs
+
+# Mounted into the container at run time, not copied into the image
+havre-data
+havre-knowledge-pack

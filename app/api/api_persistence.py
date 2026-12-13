@@ -13,6 +13,7 @@ class CreateProjectRequest(BaseModel):
     sections: Optional[List[str]] = None
     timestamp: Optional[int] = None
     github: Optional[Dict[str, Any]] = None
+    skills: Optional[List[str]] = None  # pinned skills, e.g. ["stack/kafka"]
 
 
 class UpdateProjectRequest(BaseModel):
@@ -20,6 +21,7 @@ class UpdateProjectRequest(BaseModel):
     description: Optional[str] = None
     sections: Optional[List[str]] = None
     github: Optional[Dict[str, Any]] = None
+    skills: Optional[List[str]] = None  # pinned skills, e.g. ["stack/kafka"]
 
 
 class ActiveProjectRequest(BaseModel):

@@ -2,7 +2,7 @@
 import json
 import time
 import uuid
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 from config_service import ConfigService
@@ -122,8 +122,14 @@ class HaivenBaseChat:
         context_for_prompt = "\n---".join(
             [f"{document.page_content}" for document in context_documents]
         )
-        de_duplicated_sources = DocumentsUtils.get_unique_sources(context_documents)
-        sources_markdown = (
+        sources_markdown = self._sources_markdown(context_documents)
+
+        return context_for_prompt, sources_markdown
+
+    @staticmethod
+    def _sources_markdown(documents):
+        de_duplicated_sources = DocumentsUtils.get_unique_sources(documents)
+        return (
             "**These articles might be relevant:**\n"
             + "\n".join(
                 [
@@ -133,8 +139,6 @@ class HaivenBaseChat:
             )
             + "\n\n"
         )
-
-        return context_for_prompt, sources_markdown
 
 
 class StreamingChat(HaivenBaseChat):
@@ -525,6 +529,17 @@ class ChatOptions(BaseModel):
     category: str = None
     in_chunks: bool = False
     user_identifier: str = None
+    prompt_id: Optional[str] = None  # the prompt that started the session, if any
+    web_search: bool = False  # the prompt is grounded: it needs current web information
+    skills: List[str] = []  # the prompt's skill folders (agents only)
+
+
+# Legacy grounding: without agents, grounded prompts are sent to Perplexity.
+PERPLEXITY_MODEL_CONFIG = ModelConfig("perplexity", "perplexity", "Perplexity")
+
+
+def legacy_model_for(model_config: ModelConfig, options: ChatOptions = None):
+    return PERPLEXITY_MODEL_CONFIG if options and options.web_search else model_config
 
 
 class ChatManager:
@@ -554,6 +569,8 @@ class ChatManager:
         contexts: List[str] = None,
         user_context: str = None,
     ):
+        model_config = legacy_model_for(model_config, options)
+
         def create_chat():
             return StreamingChat(
                 self.llm_chat_factory.new_chat_client(model_config),
@@ -578,6 +595,8 @@ class ChatManager:
         contexts: List[str] = None,
         user_context: str = None,
     ):
+        model_config = legacy_model_for(model_config, options)
+
         def create_chat():
             return JSONChat(
                 self.llm_chat_factory.new_chat_client(model_config),

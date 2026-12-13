@@ -3,6 +3,8 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 import os
 
+from config_service import agents_a2a_internal_enabled, agents_orchestrator_enabled
+
 
 class ApiFeatures:
     def __init__(self, app: FastAPI):
@@ -20,6 +22,12 @@ class ApiFeatures:
                 == "true",
                 "API_KEY_AUTH_UI": os.getenv("API_KEY_AUTH_UI", "false").lower()
                 == "true",
+                "AGENTS_DEFINITION": os.getenv("AGENTS_DEFINITION", "false").lower()
+                == "true",
+                "AGENTS_DELIVERY": os.getenv("AGENTS_DELIVERY", "false").lower()
+                == "true",
+                "AGENTS_ORCHESTRATOR": agents_orchestrator_enabled(),
+                "AGENTS_A2A_INTERNAL": agents_a2a_internal_enabled(),
             }
 
             return JSONResponse(content=features)

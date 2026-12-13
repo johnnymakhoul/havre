@@ -277,6 +277,46 @@ class ConfigService:
         """Check if API key authentication is enabled via feature toggle."""
         return os.getenv("API_KEY_AUTH_ENABLED", "false").lower() == "true"
 
+    def is_agent_chat_enabled(self) -> bool:
+        """Run chat sessions (/api/prompt, follow-up, explore, ...) as agents.
+
+        Off: the legacy chats (StreamingChat / JSONChat), with grounded prompts
+        sent to Perplexity. See llms/agent_chat_manager.py.
+        """
+        return os.getenv("AGENT_CHAT_ENABLED", "false").lower() == "true"
+
+    def is_agents_definition_enabled(self) -> bool:
+        """Run the Project Definition workflow on the server (/api/orchestrator/definition).
+
+        Off: the Workflow page drives the stages from the browser, as before.
+        See orchestration/workflows/definition/.
+        """
+        return os.getenv("AGENTS_DEFINITION", "false").lower() == "true"
+
+    def is_agents_delivery_enabled(self) -> bool:
+        """Deliver WBS tasks on the server in dependency waves (/api/orchestrator/delivery).
+
+        Off: tasks run from the Tasks page one task or one labelled wave at a time.
+        See orchestration/workflows/delivery/.
+        """
+        return os.getenv("AGENTS_DELIVERY", "false").lower() == "true"
+
+    def is_agents_orchestrator_enabled(self) -> bool:
+        """The Haiven coordinator chat (/api/orchestrator/chat): AGENTS_ORCHESTRATOR
+        and at least one workflow it can start (AGENTS_DEFINITION, AGENTS_DELIVERY).
+
+        Off: nothing changes. See orchestration/agents/haiven/.
+        """
+        return agents_orchestrator_enabled()
+
+    def is_agents_a2a_internal_enabled(self) -> bool:
+        """The coordinator reaches Research, Definition and Delivery over A2A
+        (/a2a/<agent>/): AGENTS_A2A_INTERNAL with the coordinator available.
+
+        Off: the coordinator uses its in-process tools. See orchestration/a2a/.
+        """
+        return agents_a2a_internal_enabled()
+
     def load_sandbox_provider(self) -> str:
         """Load the configured sandbox provider, defaulting to 'e2b'."""
         env_provider = os.environ.get("SANDBOX_PROVIDER")
@@ -411,3 +451,21 @@ def _replace_by_env_var(value):
 
     # Replace all occurrences of ${ENV_VAR} with their values
     return re.sub(r"\${([^}]+)}", replace_env_var, value)
+
+
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "false").lower() == "true"
+
+
+def agents_orchestrator_enabled() -> bool:
+    """AGENTS_ORCHESTRATOR on and at least one workflow toggle on: the coordinator
+    has nothing to start without a workflow."""
+    return _env_flag("AGENTS_ORCHESTRATOR") and (
+        _env_flag("AGENTS_DEFINITION") or _env_flag("AGENTS_DELIVERY")
+    )
+
+
+def agents_a2a_internal_enabled() -> bool:
+    """AGENTS_A2A_INTERNAL on and the coordinator available: the internal A2A
+    agents only serve the coordinator."""
+    return _env_flag("AGENTS_A2A_INTERNAL") and agents_orchestrator_enabled()

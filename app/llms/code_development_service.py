@@ -6,6 +6,7 @@ import io
 import os
 import re
 import shlex
+import threading
 import time
 import zipfile
 from typing import Any, Callable, Dict, List, Optional
@@ -78,6 +79,9 @@ class CodeDevelopmentService:
         self.data_repository = data_repository
         self.active_sandboxes: Dict[str, Dict[str, Any]] = {}
         self.wave_executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
+        # Tasks run in parallel and each rewrites the project's task list:
+        # serialise those read-modify-writes so no update is lost.
+        self._tasks_lock = threading.Lock()
 
     def get_sandbox_provider(self) -> str:
         return self.sandbox_strategy.provider_name
@@ -186,8 +190,13 @@ class CodeDevelopmentService:
         agent_timeout_seconds: int = 900,
         max_test_retries: int = 2,
         on_log: Optional[Callable[[str], None]] = None,
+        base_on_predecessors: bool = True,
     ) -> Dict[str, Any]:
-        """Execute a single WBS task inside a sandbox microVM, run tests, and open a Pull Request."""
+        """Execute a single WBS task inside a sandbox microVM, run tests, and open a Pull Request.
+
+        base_on_predecessors: branch off a dependency's haiven/ branch when one
+        exists (default). The delivery workflow passes False: its tasks branch
+        off the default branch, which holds the merged earlier waves."""
         deps = dependencies or []
         provider = self.get_sandbox_provider()
         gemini_key = self.get_gemini_api_key()
@@ -308,7 +317,7 @@ class CodeDevelopmentService:
 
                 # Check predecessor branches if this task has dependencies
                 predecessor_branch_found = None
-                if deps:
+                if deps and base_on_predecessors:
                     log(f"Checking predecessor branches for dependencies: {deps}...")
                     branch_list_res = sandbox.run_command(
                         "cd /home/user/app && git branch -r", timeout=30
@@ -583,6 +592,27 @@ class CodeDevelopmentService:
         self, project_id: Optional[str], task_id: str, execution_record: Dict[str, Any]
     ):
         """Update task status and execution metadata in project data repository."""
+        with self._tasks_lock:
+            self._update_task_locked(project_id, task_id, execution_record)
+
+    def set_task_status(self, project_id: Optional[str], task_id: str, status: str):
+        """Set one task's status (e.g. in_progress when a delivery run starts it)."""
+        if not self.data_repository:
+            return
+        with self._tasks_lock:
+            target_proj = project_id or self.data_repository.get_active_project_id()
+            tasks = self.data_repository.get_tasks(project_id=target_proj)
+            updated = [
+                {**t, "status": status, "updatedAt": int(time.time() * 1000)}
+                if t.get("id") == task_id
+                else t
+                for t in tasks
+            ]
+            self.data_repository.save_tasks(project_id=target_proj, tasks=updated)
+
+    def _update_task_locked(
+        self, project_id: Optional[str], task_id: str, execution_record: Dict[str, Any]
+    ):
         target_proj = project_id or self.data_repository.get_active_project_id()
         current_tasks = self.data_repository.get_tasks(project_id=target_proj)
         updated_tasks = []

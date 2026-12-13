@@ -59,6 +59,9 @@ import {
 } from "../app/_boba_api";
 import MarkdownRenderer from "../app/_markdown_renderer";
 
+import DeliveryRunPanel from "../app/_delivery_run_panel";
+import { openLinkedRun } from "../app/_run_links";
+
 const COLUMNS = [
   {
     id: "backlog",
@@ -98,7 +101,9 @@ const COLUMNS = [
   },
 ];
 
-export default function TasksPage() {
+export default function TasksPage({ featureToggleConfig }) {
+  // A delivery run linked from the Haiven chat (switches to its project first).
+  const [linkedDeliveryRun] = useState(() => openLinkedRun("delivery"));
   const [activeProject, setActiveProject] = useState(() => getActiveProject());
   const [tasks, setTasks] = useState([]);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
@@ -823,6 +828,14 @@ export default function TasksPage() {
           </Button>
         </Space>
       </div>
+
+      {featureToggleConfig?.AGENTS_DELIVERY === true && (
+        <DeliveryRunPanel
+          projectId={activeProject?.id}
+          linkedRunId={linkedDeliveryRun}
+          onTasksChanged={() => setTasks(getProjectTasks(activeProject?.id))}
+        />
+      )}
 
       {/* Kanban Board Grid */}
       <div

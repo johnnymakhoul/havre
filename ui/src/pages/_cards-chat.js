@@ -112,7 +112,11 @@ const CardsChat = ({
       const promptConfig = prompts.find(
         (entry) => entry.value === selectedPromptId,
       );
-      setIsCompanyResearch(promptConfig?.grounded === true);
+      // Grounded prompts use web search; only company research prompts get the
+      // company-research layout (no "generate more", no enrich, Perplexity model name).
+      setIsCompanyResearch(
+        promptConfig?.grounded === true && selectedPromptId.includes("company"),
+      );
 
       // special case for one particular prompt
       // TODO: How to make this a proper feature that doesn't rely on a prompt ID?

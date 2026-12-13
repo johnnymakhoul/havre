@@ -1194,7 +1194,7 @@ class TestApi(unittest.TestCase):
     @patch("llms.chats.StreamingChat")
     @patch("llms.chats.ChatManager")
     @patch("prompts.prompts.PromptList")
-    def test_perplexity_used_for_grounded_prompts(
+    def test_grounded_prompts_are_marked_for_web_search(
         self,
         mock_prompt_list,
         mock_chat_manager,
@@ -1222,7 +1222,7 @@ class TestApi(unittest.TestCase):
 
         # Create a mock prompt with grounded=True
         mock_prompt = MagicMock()
-        mock_prompt.metadata = {"grounded": True}
+        mock_prompt.metadata = {"grounded": True, "skills": ["method/adr-writing"]}
         mock_prompt_list.get.return_value = mock_prompt
 
         # Setup the API with a default model config that we can recognize
@@ -1261,15 +1261,15 @@ class TestApi(unittest.TestCase):
         self.assertIn("some response from the model", streamed_content)
         self.check_token_usage_in_streamed_content(streamed_content)
 
-        expected_model_config = ModelConfig("perplexity", "perplexity", "Perplexity")
-
-        # Verify that streaming_chat was called with the Perplexity model config
-        # and not the default config
+        # The route keeps the configured model and marks the request as grounded;
+        # the chat manager decides how (agent with web search, or legacy Perplexity).
         mock_chat_manager.streaming_chat.assert_called_once()
-        actual_model_config = mock_chat_manager.streaming_chat.call_args[1][
-            "model_config"
-        ]
-        self.assertEqual(actual_model_config.provider, expected_model_config.provider)
+        call_kwargs = mock_chat_manager.streaming_chat.call_args[1]
+        self.assertIs(call_kwargs["model_config"], default_model_config)
+        self.assertTrue(call_kwargs["options"].web_search)
+        self.assertEqual(call_kwargs["options"].prompt_id, "grounded-prompt-id")
+        # The prompt's skills travel the same way.
+        self.assertEqual(call_kwargs["options"].skills, ["method/adr-writing"])
 
     def test_download_restricted_prompt_returns_403(self):
         """Test that downloading a restricted prompt returns 403 Forbidden"""

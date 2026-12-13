@@ -1,0 +1,39 @@
+# Havre, built from this repo and run locally.
+#
+#   docker compose up --build -d     # build the image and start
+#   docker compose logs -f havre     # follow the logs
+#   docker compose down              # stop (data stays in havre-data/)
+#
+# Secrets and model settings come from app/.env (never copied into the image).
+# The knowledge pack, the data and config.yaml are mounted, so changing them
+# needs a restart, not a rebuild.
+name: havre
+
+services:
+  havre:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: havre:local
+    pull_policy: build  # a local image: build it, never pull it
+    container_name: havre
+    ports:
+      - "8080:8080"
+    env_file:
+      - app/.env
+    environment:
+      # Paths inside the container; these win over app/.env.
+      KNOWLEDGE_PACK_PATH: /knowledge-pack
+      HAIVEN_DATA_PATH: /app/data/haiven_data.json
+      # Server-side agents. These win over app/.env: change them here, in your
+      # shell (AGENTS_DELIVERY=true docker compose up -d) or in the root .env.
+      AGENTS_DEFINITION: ${AGENTS_DEFINITION:-true}
+      AGENTS_DELIVERY: ${AGENTS_DELIVERY:-false}
+      AGENTS_ORCHESTRATOR: ${AGENTS_ORCHESTRATOR:-false}
+      AGENTS_A2A_INTERNAL: ${AGENTS_A2A_INTERNAL:-false}
+      A2A_PUBLIC_BASE_URL: ${A2A_PUBLIC_BASE_URL:-http://localhost:8080}
+    volumes:
+      - ./app/config.yaml:/app/config.yaml
+      - ./havre-knowledge-pack:/knowledge-pack
+      - ./havre-data:/app/data
+    restart: unless-stopped

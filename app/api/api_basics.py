@@ -11,6 +11,8 @@ from embeddings.documents import KnowledgeDocument
 from knowledge_manager import KnowledgeManager
 from llms.chats import ChatManager, ChatOptions, StreamingChat
 from llms.model_config import ModelConfig
+from knowledge.skills import installed_skills, pinned_skills, skills_dir_of
+from prompts.prompt_request import build_prompt_request
 from llms.image_description_service import ImageDescriptionService
 from prompts.prompts import PromptList
 from prompts.inspirations import InspirationsManager
@@ -29,6 +31,7 @@ class PromptRequestBody(BaseModel):
     chatSessionId: Optional[str] = None
     contexts: Optional[List[str]] = None
     document: Optional[List[str]] = None
+    projectId: Optional[str] = None  # whose pinned skills apply (default: active project)
     json: bool = False
     userContext: Optional[str] = None
 
@@ -91,6 +94,8 @@ class HaivenBaseApi:
         origin_url=None,
         model_config=None,
         userContext=None,
+        web_search=False,
+        skills=None,
     ):
         """Stream JSON chat with simplified event handling"""
         try:
@@ -123,7 +128,13 @@ class HaivenBaseApi:
             chat_session_key_value, chat_session = self.chat_manager.json_chat(
                 model_config=model_config or self.model_config,
                 session_id=chat_session_key_value,
-                options=ChatOptions(in_chunks=True, category=chat_category),
+                options=ChatOptions(
+                    in_chunks=True,
+                    category=chat_category,
+                    prompt_id=prompt_id,
+                    web_search=web_search,
+                    skills=skills or [],
+                ),
                 contexts=contexts or [],
                 user_context=userContext,
             )
@@ -180,6 +191,8 @@ class HaivenBaseApi:
         origin_url=None,
         userContext=None,
         model_config=None,
+        web_search=False,
+        skills=None,
     ):
         """Stream text chat with simplified event handling"""
         try:
@@ -222,7 +235,13 @@ class HaivenBaseApi:
             chat_session_key_value, chat_session = self.chat_manager.streaming_chat(
                 model_config=model_config or self.model_config,
                 session_id=chat_session_key_value,
-                options=ChatOptions(in_chunks=True, category=chat_category),
+                options=ChatOptions(
+                    in_chunks=True,
+                    category=chat_category,
+                    prompt_id=prompt_id,
+                    web_search=web_search,
+                    skills=skills or [],
+                ),
                 contexts=contexts or [],
                 user_context=userContext,
             )
@@ -260,14 +279,25 @@ class ApiBasics(HaivenBaseApi):
         config_service: ConfigService,
         disclaimer_and_guidelines: DisclaimerAndGuidelinesService,
         inspirations_manager: InspirationsManager,
+        data_repository=None,
     ):
         super().__init__(app, chat_manager, model_config, prompts_guided)
+        self.data_repository = data_repository
         self.knowledge_manager = knowledge_manager
         self.prompts_chat = prompts_chat
         self.image_service = image_service
         self.config_service = config_service
         self.disclaimer_and_guidelines = disclaimer_and_guidelines
         self.inspirations_manager = inspirations_manager
+
+        @app.get("/api/skills")
+        @logger.catch(reraise=True)
+        def get_skills():
+            """Skills installed in the knowledge pack: what prompts and projects can name."""
+            pack = getattr(knowledge_manager, "knowledge_pack_definition", None)
+            return JSONResponse(
+                {"skills": installed_skills(skills_dir_of(getattr(pack, "path", None)))}
+            )
 
         @app.get("/api/models")
         @logger.catch(reraise=True)
@@ -390,51 +420,33 @@ class ApiBasics(HaivenBaseApi):
         def chat(request: Request, prompt_data: PromptRequestBody):
             origin_url = request.headers.get("referer")
             try:
-                stream_fn = self.stream_text_chat
-                if prompt_data.promptid:
-                    prompts = (
-                        prompts_guided
-                        if prompt_data.promptid.startswith("guided-")
-                        else prompts_chat
-                    )
-                    rendered_prompt, _ = prompts.render_prompt(
-                        prompt_choice=prompt_data.promptid,
-                        user_input=prompt_data.userinput,
-                    )
-                    if prompts.produces_json_output(prompt_data.promptid):
-                        stream_fn = self.stream_json_chat
-                else:
-                    rendered_prompt = prompt_data.userinput
-
-                if prompt_data.json is True:
-                    stream_fn = self.stream_json_chat
-
-                selected_model_config = self.model_config
-                if prompt_data.promptid:
-                    prompt_obj = prompts.get(prompt_data.promptid)
-                    if prompt_obj and prompt_obj.metadata.get("grounded", True):
-                        perplexity_model_config = ModelConfig(
-                            "perplexity", "perplexity", "Perplexity"
-                        )
-                        selected_model_config = perplexity_model_config
-
-                prompt = rendered_prompt
-                session_id = prompt_data.chatSessionId
-                document = prompt_data.document
-                promptid = prompt_data.promptid
-                user_id = self.get_hashed_user_id(request)
-                contexts = prompt_data.contexts
-                data = prompt_data
+                prompt_request = build_prompt_request(
+                    prompts_chat,
+                    prompts_guided,
+                    prompt_id=prompt_data.promptid,
+                    user_input=prompt_data.userinput,
+                    json=prompt_data.json is True,
+                    pinned_skills=pinned_skills(
+                        self.data_repository, prompt_data.projectId
+                    ),
+                )
+                stream_fn = (
+                    self.stream_json_chat
+                    if prompt_request.json_output
+                    else self.stream_text_chat
+                )
                 return stream_fn(
-                    prompt=prompt,
-                    model_config=selected_model_config,
+                    prompt=prompt_request.prompt,
+                    model_config=self.model_config,
                     chat_category="boba-chat",
-                    chat_session_key_value=session_id,
-                    document_keys=document,
-                    prompt_id=promptid,
-                    user_identifier=user_id,
-                    contexts=contexts,
-                    userContext=data.userContext,
+                    chat_session_key_value=prompt_data.chatSessionId,
+                    document_keys=prompt_data.document,
+                    prompt_id=prompt_request.prompt_id,
+                    web_search=prompt_request.web_search,
+                    skills=prompt_request.skills,
+                    user_identifier=self.get_hashed_user_id(request),
+                    contexts=prompt_data.contexts,
+                    userContext=prompt_data.userContext,
                     origin_url=origin_url,
                 )
 

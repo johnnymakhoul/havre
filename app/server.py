@@ -125,6 +125,7 @@ class Server:
                 "api-keys",
                 "tasks",
                 "workflow",
+                "haiven",
             ]
             paths = request.url.path.split("/")
             if (

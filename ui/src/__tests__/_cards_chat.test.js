@@ -807,7 +807,24 @@ describe("CardsChat special prompt logic (grounded research)", () => {
     ],
   };
 
-  it("should use Perplexity AI model name for grounded research prompts", async () => {
+  it("should use Perplexity AI model name for grounded company research prompts", async () => {
+    await act(async () => {
+      render(
+        <CardsChat
+          promptId={groundedResearchEvolutionPrompt.identifier}
+          prompts={[groundedResearchEvolutionPrompt]}
+          contexts={mockContexts}
+          models={mockModels}
+          featureToggleConfig={mockFeatureToggleConfig}
+        />,
+      );
+    });
+
+    const modelNameElement = screen.getByText("Perplexity AI");
+    expect(modelNameElement).toBeInTheDocument();
+  });
+
+  it("should keep the configured model name for other grounded (web search) prompts", async () => {
     await act(async () => {
       render(
         <CardsChat
@@ -820,8 +837,8 @@ describe("CardsChat special prompt logic (grounded research)", () => {
       );
     });
 
-    const modelNameElement = screen.getByText("Perplexity AI");
-    expect(modelNameElement).toBeInTheDocument();
+    expect(screen.getByText("Chat Model")).toBeInTheDocument();
+    expect(screen.queryByText("Perplexity AI")).not.toBeInTheDocument();
   });
 
   it("should use provided model name for non-grounded research prompts", async () => {
