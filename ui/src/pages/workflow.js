@@ -25,6 +25,7 @@ import {
 } from "react-icons/ri";
 import { parse } from "best-effort-json-parser";
 import { toast } from "react-toastify";
+import { openLinkedRun } from "../app/_run_links";
 import { fetchSSE } from "../app/_fetch_sse";
 import {
   getActiveProject,
@@ -48,6 +49,8 @@ import useDefinitionRun from "../hooks/use_definition_run";
 const { TextArea } = Input;
 
 const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
+  // A run linked from the Haiven chat (switches to its project first).
+  const [linkedDefinitionRun] = useState(() => openLinkedRun("definition"));
   const [activeProject, setActiveProject] = useState(() => getActiveProject());
   const [workflow, setWorkflow] = useState(null);
   const [initialPromptInput, setInitialPromptInput] = useState(
@@ -138,9 +141,22 @@ const WorkflowPage = ({ prompts, contexts, featureToggleConfig }) => {
     workflowRef.current = workflow;
   }, [workflow]);
 
+  // A definition run linked from the Haiven chat: open it once.
+  useEffect(() => {
+    if (serverRunEnabled && linkedDefinitionRun) {
+      definitionRun.reconnect(linkedDefinitionRun);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverRunEnabled]);
+
   // Pick up the project's server run again after a reload.
   useEffect(() => {
-    if (serverRunEnabled && savedRunId && savedRunId !== definitionRun.runId) {
+    if (
+      serverRunEnabled &&
+      savedRunId &&
+      savedRunId !== definitionRun.runId &&
+      !linkedDefinitionRun // the linked run wins
+    ) {
       definitionRun.reconnect(savedRunId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

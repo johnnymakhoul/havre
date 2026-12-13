@@ -14,9 +14,10 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from api.orchestrator_runs import GraphRuns, sse  # noqa: F401 (sse re-exported)
-from orchestration.workflows.definition.graph import REVIEW_ACTIONS, initial_state
+from orchestration.workflows.definition.graph import REVIEW_ACTIONS
 from orchestration.workflows.definition.stages import StageCatalogue
 from orchestration.workflows.definition.workflow_record import is_finished, workflow_record
+from orchestration.workflows.start_rules import StartError, definition_start
 
 ROUTE = "/api/orchestrator/definition"
 
@@ -48,24 +49,20 @@ class ApiOrchestrator:
 
         @app.post(f"{ROUTE}/runs")
         def start_run(request: StartRunRequest):
-            if not request.brief.strip():
-                raise HTTPException(status_code=400, detail="A project brief is required")
-            keys = request.stage_keys if request.stage_keys is not None else catalogue.keys()
-            unknown = catalogue.unknown(keys)
-            if unknown:
-                raise HTTPException(status_code=400, detail=f"Unknown stages: {', '.join(unknown)}")
-            if not keys:
-                raise HTTPException(status_code=400, detail="Select at least one stage")
             project_id = request.project_id or data_repository.get_active_project_id()
+            try:
+                state = definition_start(
+                    catalogue,
+                    project_id,
+                    request.brief,
+                    request.stage_keys,
+                    auto_pilot=request.auto_pilot,
+                    with_specs=request.with_specs,
+                )
+            except StartError as error:
+                raise HTTPException(status_code=400, detail=str(error))
             run_id = str(uuid.uuid4())
             self.runs.claim(run_id)
-            state = initial_state(
-                project_id,
-                request.brief,
-                [key for key in catalogue.keys() if key in keys],  # workflow order
-                auto_pilot=request.auto_pilot,
-                with_specs=request.with_specs,
-            )
             return self.runs.stream(run_id, state)
 
         @app.post(f"{ROUTE}/runs/{{run_id}}/resume")
@@ -83,19 +80,21 @@ class ApiOrchestrator:
 
         @app.get(f"{ROUTE}/runs/{{run_id}}")
         def get_run(run_id: str):
-            snapshot = self.runs.snapshot(run_id)
-            state = snapshot.values
-            review = snapshot.interrupts[0].value if snapshot.interrupts else None
-            existing = data_repository.get_workflow(project_id=state["project_id"]) or {}
-            return JSONResponse(
-                {
-                    "runId": run_id,
-                    "workflow": workflow_record(
-                        state, catalogue, run_id, project_name=existing.get("projectName")
-                    ),
-                    "paused": review is not None,
-                    "review": review,
-                    "running": self.runs.is_running(run_id),
-                    "done": is_finished(state),
-                }
-            )
+            return JSONResponse(self.read_run(run_id))
+
+    def read_run(self, run_id: str) -> dict:
+        """The run as its route returns it; 404 when there is no such run."""
+        snapshot = self.runs.snapshot(run_id)
+        state = snapshot.values
+        review = snapshot.interrupts[0].value if snapshot.interrupts else None
+        existing = self.data_repository.get_workflow(project_id=state["project_id"]) or {}
+        return {
+            "runId": run_id,
+            "workflow": workflow_record(
+                state, self.catalogue, run_id, project_name=existing.get("projectName")
+            ),
+            "paused": review is not None,
+            "review": review,
+            "running": self.runs.is_running(run_id),
+            "done": is_finished(state),
+        }

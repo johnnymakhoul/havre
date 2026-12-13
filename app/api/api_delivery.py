@@ -15,18 +15,13 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from api.orchestrator_runs import GraphRuns
-from orchestration.workflows.delivery.graph import (
-    DEFAULT_MAX_CONCURRENCY,
-    GATE_ACTIONS,
-    initial_state,
-)
+from orchestration.workflows.delivery.graph import DEFAULT_MAX_CONCURRENCY, GATE_ACTIONS
 from orchestration.workflows.delivery.planner import label, plan_waves, wbs_code
 from orchestration.workflows.delivery.task_runner import DEFAULT_AGENT_TIMEOUT_SECONDS
 from orchestration.workflows.delivery.state import failed_ids, latest_results
+from orchestration.workflows.start_rules import StartError, delivery_start
 
 ROUTE = "/api/orchestrator/delivery"
-MAX_CONCURRENCY_LIMIT = 10
-AGENT_TIMEOUT_RANGE = (300, 7200)
 
 
 class StartDeliveryRequest(BaseModel):
@@ -62,45 +57,24 @@ class ApiDelivery:
 
         @app.get(f"{ROUTE}/plan")
         def get_plan(project_id: Optional[str] = None):
-            tasks = data_repository.get_tasks(project_id=project_of(project_id))
-            plan = plan_waves(tasks)
-            return JSONResponse(
-                {
-                    "projectId": project_of(project_id),
-                    "waves": [[task_summary(task) for task in wave] for wave in plan.waves],
-                    "errors": plan.errors,
-                    "warnings": plan.warnings,
-                }
-            )
+            return JSONResponse(self.read_plan(project_of(project_id)))
 
         @app.post(f"{ROUTE}/runs")
         def start_run(request: StartDeliveryRequest):
-            if not 1 <= request.max_concurrency <= MAX_CONCURRENCY_LIMIT:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"max_concurrency must be between 1 and {MAX_CONCURRENCY_LIMIT}",
-                )
-            low, high = AGENT_TIMEOUT_RANGE
-            if not low <= request.agent_timeout_seconds <= high:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"agent_timeout_seconds must be between {low} and {high}",
-                )
             project_id = project_of(request.project_id)
-            plan = plan_waves(data_repository.get_tasks(project_id=project_id), request.task_ids)
-            if not plan.ok:
-                raise HTTPException(status_code=400, detail="; ".join(plan.errors))
-            if not plan.waves:
-                raise HTTPException(status_code=400, detail="There are no open tasks to deliver")
+            try:
+                state, run_config = delivery_start(
+                    data_repository.get_tasks(project_id=project_id),
+                    project_id,
+                    request.task_ids,
+                    request.max_concurrency,
+                    request.agent_timeout_seconds,
+                )
+            except StartError as error:
+                raise HTTPException(status_code=400, detail=str(error))
             run_id = str(uuid.uuid4())
             self.runs.claim(run_id)
-            state = initial_state(
-                project_id,
-                request.task_ids,
-                request.max_concurrency,
-                request.agent_timeout_seconds,
-            )
-            return self.runs.stream(run_id, state, {"max_concurrency": request.max_concurrency})
+            return self.runs.stream(run_id, state, run_config)
 
         @app.post(f"{ROUTE}/runs/{{run_id}}/resume")
         def resume_run(run_id: str, request: ResumeDeliveryRequest):
@@ -119,8 +93,21 @@ class ApiDelivery:
 
         @app.get(f"{ROUTE}/runs/{{run_id}}")
         def get_run(run_id: str):
-            snapshot = self.runs.snapshot(run_id)
-            return JSONResponse(self.run_view(run_id, snapshot))
+            return JSONResponse(self.read_run(run_id))
+
+    def read_plan(self, project_id: str, task_ids: Optional[List[str]] = None) -> dict:
+        """The project's wave plan, as the preview route returns it."""
+        plan = plan_waves(self.data_repository.get_tasks(project_id=project_id), task_ids)
+        return {
+            "projectId": project_id,
+            "waves": [[task_summary(task) for task in wave] for wave in plan.waves],
+            "errors": plan.errors,
+            "warnings": plan.warnings,
+        }
+
+    def read_run(self, run_id: str) -> dict:
+        """The run as its route returns it; 404 when there is no such run."""
+        return self.run_view(run_id, self.runs.snapshot(run_id))
 
     def run_view(self, run_id: str, snapshot) -> dict:
         """The run's waves with each task's latest outcome."""

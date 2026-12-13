@@ -301,6 +301,14 @@ class ConfigService:
         """
         return os.getenv("AGENTS_DELIVERY", "false").lower() == "true"
 
+    def is_agents_orchestrator_enabled(self) -> bool:
+        """The Haiven coordinator chat (/api/orchestrator/chat): AGENTS_ORCHESTRATOR
+        and at least one workflow it can start (AGENTS_DEFINITION, AGENTS_DELIVERY).
+
+        Off: nothing changes. See orchestration/agents/haiven/.
+        """
+        return agents_orchestrator_enabled()
+
     def load_sandbox_provider(self) -> str:
         """Load the configured sandbox provider, defaulting to 'e2b'."""
         env_provider = os.environ.get("SANDBOX_PROVIDER")
@@ -435,3 +443,15 @@ def _replace_by_env_var(value):
 
     # Replace all occurrences of ${ENV_VAR} with their values
     return re.sub(r"\${([^}]+)}", replace_env_var, value)
+
+
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "false").lower() == "true"
+
+
+def agents_orchestrator_enabled() -> bool:
+    """AGENTS_ORCHESTRATOR on and at least one workflow toggle on: the coordinator
+    has nothing to start without a workflow."""
+    return _env_flag("AGENTS_ORCHESTRATOR") and (
+        _env_flag("AGENTS_DEFINITION") or _env_flag("AGENTS_DELIVERY")
+    )

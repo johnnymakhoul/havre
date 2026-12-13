@@ -51,6 +51,7 @@ const Sidebar = ({ prompts, featureToggleConfig }) => {
     const menuCategories = initialiseMenuCategoriesForSidebar(
       isThoughtworksInstance,
       activeProject?.sections,
+      { orchestrator: featureToggleConfig.AGENTS_ORCHESTRATOR === true },
     );
 
     prompts

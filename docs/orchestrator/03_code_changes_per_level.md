@@ -505,6 +505,36 @@ to the checkpointer. The SSE route streams from it and can reconnect with the
 
 ## Level 4 — Multi-agent coordination (Haiven orchestrator)
 
+> **Status: implemented** — OpenSpec change
+> `openspec/changes/add-haiven-coordinator/` (spec, design, tasks).
+> Where the code differs from the sketch below:
+>
+> - **Workflows are start-and-watch tools, not subagents.** `as_subagent` was
+>   dropped: the Definition and Delivery graphs run for hours and pause at their
+>   own `interrupt()`s, so nested they would block the chat turn and pull their
+>   review gates into the chat. The coordinator gets `start_definition`,
+>   `preview_delivery`, `start_delivery`, `run_status`, `project_tasks` and
+>   `definition_stages` (`orchestration/agents/haiven/tools.py`). A start returns
+>   a run id at once (`GraphRuns.start`, a run with no HTTP stream); the run is
+>   an ordinary run of its workflow, reviewed on its own page.
+> - **Approval before spend:** `interrupt_on` for the two start tools
+>   (approve / edit / reject in the chat).
+> - **Research subagent** instead of the Level 1 explore agent: built from the
+>   existing `knowledge_search_tool` / `web_search_tool`, with the active
+>   project's pinned skills, read-only. Level 1 is not a prerequisite.
+> - **Shared start rules:** `orchestration/workflows/start_rules.py`, used by the
+>   workflow routes and the tools.
+> - `write_todos` is not a `create_deep_agent` default in deepagents 0.7.38; the
+>   coordinator adds `TodoListMiddleware` itself.
+> - **API:** `POST /api/orchestrator/chat`, `.../chat/{thread_id}/resume`,
+>   `GET .../chat/{thread_id}` (`api/api_haiven_chat.py`). **UI:** `/haiven`
+>   (Haiven Coordinator); run cards link to `/tasks?deliveryRun=` and
+>   `/workflow?definitionRun=`. The page is also in `server.py`'s allowed paths.
+> - **Toggle:** `AGENTS_ORCHESTRATOR`, effective only with `AGENTS_DEFINITION`
+>   or `AGENTS_DELIVERY` on. A2A is deferred.
+> - **Routing eval:** `tests/test_REAL_CALLS_coordinator_routing.py`
+>   (opt-in, `HAIVEN_COORDINATOR_EVAL=true`).
+
 ### New
 
 **`app/orchestration/agents/haiven.py`**

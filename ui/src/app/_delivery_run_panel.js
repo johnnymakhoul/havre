@@ -40,8 +40,10 @@ const STATE_COLORS = {
  at each wave's gate review and merge its pull requests before continuing.
 
  onTasksChanged(): called when tasks may have changed on the server
+ linkedRunId: a run to open instead of the one saved for the project (a link
+              from the Haiven chat)
 */
-const DeliveryRunPanel = ({ projectId, onTasksChanged }) => {
+const DeliveryRunPanel = ({ projectId, onTasksChanged, linkedRunId = null }) => {
   const [plan, setPlan] = useState(null);
   const [run, setRun] = useState(null);
   const [logs, setLogs] = useState({});
@@ -80,12 +82,12 @@ const DeliveryRunPanel = ({ projectId, onTasksChanged }) => {
   useEffect(() => {
     setRun(null);
     setLogs({});
-    const savedRunId = readSavedRun(projectId);
+    const savedRunId = linkedRunId || readSavedRun(projectId);
     if (savedRunId) reconnect(savedRunId);
     else forget();
     loadPlan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId]);
+  }, [projectId, linkedRunId]);
 
   useEffect(() => {
     if (delivery.runId) saveRun(projectId, delivery.runId);

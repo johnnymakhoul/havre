@@ -56,11 +56,9 @@ class GraphRuns:
         with self._running_lock:
             self._running.discard(run_id)
 
-    def stream(self, run_id: str, graph_input, extra_config: Optional[dict] = None) -> StreamingResponse:
-        """Advance a claimed run in a worker thread and relay its events. The run
-        goes on to its next pause even if the client disconnects (a page
-        reload): the page reads it back and sees it running, then paused."""
-        events = queue.Queue()
+    def _advance(self, run_id: str, graph_input, extra_config: Optional[dict], emit) -> None:
+        """Advance a claimed run to its next pause in a worker thread, passing each
+        event (an SSE string, then None at the end) to emit."""
 
         def work():
             try:
@@ -70,19 +68,29 @@ class GraphRuns:
                     stream_mode=["custom", "updates"],
                 ):
                     if mode == "custom":
-                        events.put(sse(chunk["type"], {**chunk, "runId": run_id}))
+                        emit(sse(chunk["type"], {**chunk, "runId": run_id}))
                     elif "__interrupt__" in chunk:
                         review = chunk["__interrupt__"][0].value
-                        events.put(sse("interrupt", {**review, "runId": run_id}))
+                        emit(sse("interrupt", {**review, "runId": run_id}))
             except Exception as error:
-                events.put(
-                    sse("error", {"message": str(error) or type(error).__name__, "runId": run_id})
-                )
+                emit(sse("error", {"message": str(error) or type(error).__name__, "runId": run_id}))
             finally:
                 self.release(run_id)
-                events.put(None)
+                emit(None)
 
         threading.Thread(target=work, name=f"{self.name}-{run_id}", daemon=True).start()
+
+    def start(self, run_id: str, graph_input, extra_config: Optional[dict] = None) -> None:
+        """Advance a claimed run in the background with no one listening (the
+        coordinator starts runs this way); the run's page reads it back."""
+        self._advance(run_id, graph_input, extra_config, lambda event: None)
+
+    def stream(self, run_id: str, graph_input, extra_config: Optional[dict] = None) -> StreamingResponse:
+        """Advance a claimed run in a worker thread and relay its events. The run
+        goes on to its next pause even if the client disconnects (a page
+        reload): the page reads it back and sees it running, then paused."""
+        events = queue.Queue()
+        self._advance(run_id, graph_input, extra_config, events.put)
 
         def relay():
             while True:

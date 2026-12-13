@@ -1,4 +1,5 @@
 # © 2024 Thoughtworks, Inc. | Licensed under the Apache License, Version 2.0  | See LICENSE.md file for permissions.
+import os
 from api.boba_api import BobaApi
 from knowledge_manager import KnowledgeManager
 from llms.agent_chat_manager import AgentChatManager
@@ -51,6 +52,14 @@ class App:
         # (AGENTS_DELIVERY). They share one checkpoint store.
         definition_on = config_service.is_agents_definition_enabled()
         delivery_on = config_service.is_agents_delivery_enabled()
+        # The Haiven coordinator (AGENTS_ORCHESTRATOR) starts those workflows, so
+        # it needs at least one of them.
+        orchestrator_on = config_service.is_agents_orchestrator_enabled()
+        if os.getenv("AGENTS_ORCHESTRATOR", "false").lower() == "true" and not orchestrator_on:
+            print(
+                "WARNING: AGENTS_ORCHESTRATOR is on but neither AGENTS_DEFINITION nor "
+                "AGENTS_DELIVERY is: the Haiven coordinator is off."
+            )
         checkpointer = None
         if definition_on or delivery_on:
             checkpointer = sqlite_checkpointer(
@@ -78,6 +87,7 @@ class App:
                 data_repository=data_repository,
                 definition_checkpointer=checkpointer if definition_on else None,
                 delivery_checkpointer=checkpointer if delivery_on else None,
+                orchestrator_checkpointer=checkpointer if orchestrator_on else None,
             ),
         ).create()
 
