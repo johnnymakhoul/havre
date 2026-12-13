@@ -23,9 +23,9 @@ APP_DIR = os.path.join(os.path.dirname(__file__), "..")
 
 
 def knowledge_pack_chat_prompts():
-    """The chat prompts of the configured pack if it is here, else the sample
-    pack next to the repo (.env may point at a container path)."""
-    sample = os.path.join(APP_DIR, "..", "..", "haiven-sample-knowledge-pack")
+    """The chat prompts of the configured pack if it is here, else the
+    repo's havre-knowledge-pack (.env may point at a container path)."""
+    sample = os.path.join(APP_DIR, "..", "havre-knowledge-pack")
     configured = os.path.join(os.environ.get("KNOWLEDGE_PACK_PATH") or sample, "prompts", "chat")
     return configured if os.path.isdir(configured) else os.path.join(sample, "prompts", "chat")
 

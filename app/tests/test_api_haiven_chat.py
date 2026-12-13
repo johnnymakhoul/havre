@@ -2,6 +2,7 @@
 """The coordinator chat API with a scripted model: turns stream events, threads
 keep their history, approvals pause and resume, runs started from the chat are
 readable through the workflow routes, and bad requests get the right status."""
+import json
 import threading
 
 import pytest
@@ -166,3 +167,108 @@ def test_chat_routes_follow_their_toggle(repository):  # noqa: F811
     )
     assert status(both) == 400
     assert both.get("/api/orchestrator/delivery/plan", params={"project_id": "p1"}).status_code == 200
+
+
+# --- the same chat with AGENTS_A2A_INTERNAL: agents reached over A2A ---------
+
+
+@pytest.fixture
+def a2a_world(repository, tmp_path):  # noqa: F811
+    from api.api_a2a import internal_a2a_coordinator
+    from orchestration.agents.haiven.tools import DefinitionAccess, DeliveryAccess
+    from tests.test_a2a_agents import FakeResearch
+    from tests.test_definition_graph import CATALOGUE
+
+    setup = Setup(repository)
+    model = ScriptedModel(script=[], seen=[])
+    app = FastAPI()
+    tools, prompt_extra, registry = internal_a2a_coordinator(
+        app,
+        repository,
+        FakeResearch(),
+        DefinitionAccess(setup.definition_api.runs, CATALOGUE, setup.definition_api.read_run),
+        DeliveryAccess(setup.delivery_api.runs, setup.delivery_api.read_run, setup.delivery_api.read_plan),
+    )
+    factory = CoordinatorFactory(
+        tools,
+        sqlite_checkpointer(str(tmp_path / "chat.db")),
+        model_factory=lambda: model,
+        research=False,
+        prompt_extra=prompt_extra,
+    )
+    ApiHaivenChat(app, factory)
+    setup.client.app.router.routes.extend(app.router.routes)
+    yield setup, model, setup.client, tools
+    registry.close()
+
+
+def test_a2a_approved_start_emits_a_run_event(a2a_world):
+    setup, model, client, _ = a2a_world
+    model.script += [
+        call("ask_agent", {"agent": "delivery", "skill": "preview-delivery", "arguments": {"project_id": "p1"}}),
+        call("start_agent_task", {"agent": "delivery", "skill": "start-delivery", "arguments": {"project_id": "p1"}}, "c2"),
+    ]
+    response, events = say(client, "build it")
+    thread_id = response.headers["X-Thread-Id"]
+    approval = next(data for kind, data in events if kind == "approval")
+    assert approval["action_requests"][0]["name"] == "start_agent_task"
+    assert not setup.delivery_api.runs._running  # nothing sent before approval
+
+    events = parse_sse(client.post(f"{ROUTE}/{thread_id}/resume", json={"type": "approve"}).text)
+    run = next(data for kind, data in events if kind == "run")
+    assert run["workflow"] == "delivery" and run["projectId"] == "p1"
+    setup.wait(setup.delivery_api.runs, run["runId"])
+    assert client.get(f"/api/orchestrator/delivery/runs/{run['runId']}").json()["paused"]
+    assert client.get(f"{ROUTE}/{thread_id}").json()["runs"][0]["runId"] == run["runId"]
+
+
+def test_a2a_reject_sends_nothing(a2a_world):
+    setup, model, client, _ = a2a_world
+    model.script.append(
+        call("start_agent_task", {"agent": "delivery", "skill": "start-delivery", "arguments": {"project_id": "p1"}})
+    )
+    response, _ = say(client, "build")
+    thread_id = response.headers["X-Thread-Id"]
+    events = parse_sse(
+        client.post(f"{ROUTE}/{thread_id}/resume", json={"type": "reject", "message": "not yet"}).text
+    )
+    assert "run" not in kinds(events)
+    assert not setup.delivery_api.runs._running
+
+
+def test_a2a_refused_start_has_no_run_event(a2a_world):
+    setup, model, client, _ = a2a_world
+    model.script.append(
+        call("start_agent_task", {"agent": "delivery", "skill": "start-delivery", "arguments": {"project_id": "empty"}})
+    )
+    response, _ = say(client, "build")
+    events = parse_sse(
+        client.post(f"{ROUTE}/{response.headers['X-Thread-Id']}/resume", json={"type": "approve"}).text
+    )
+    assert "run" not in kinds(events)
+    assert any("There are no open tasks to deliver" in str(m.content) for m in model.seen[-1])
+
+
+def test_a2a_research_shows_as_a_tool_step(a2a_world):
+    setup, model, client, _ = a2a_world
+    model.script += [
+        call("ask_agent", {"agent": "research", "skill": "research", "arguments": {"instruction": "Compare A and B"}}),
+        AIMessage(content="Here is the comparison."),
+    ]
+    _, events = say(client, "compare A and B")
+    steps = [data for kind, data in events if kind == "step"]
+    assert any("ask_agent" in json.dumps(step) for step in steps)
+    assert any("Report on: Compare A and B" in str(m.content) for m in model.seen[-1])
+
+
+def test_a2a_mounts_follow_their_toggle(repository):  # noqa: F811
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from tests.test_api_delivery import boba_client
+
+    card = "/a2a/delivery/.well-known/agent-card.json"
+    checkpointers = dict(delivery_checkpointer=InMemorySaver(), orchestrator_checkpointer=InMemorySaver())
+    assert boba_client(repository, **checkpointers).get(card).status_code == 404
+    on = boba_client(repository, a2a=True, **checkpointers)
+    assert on.get(card).status_code == 200
+    assert on.get("/a2a/definition/.well-known/agent-card.json").status_code == 404

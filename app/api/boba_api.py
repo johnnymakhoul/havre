@@ -17,9 +17,10 @@ from api.api_development import ApiDevelopment
 from api.api_orchestrator import ApiOrchestrator
 from api.api_delivery import ApiDelivery
 from api.api_haiven_chat import ApiHaivenChat
+from api.api_a2a import internal_a2a_coordinator
 from llms.agent_runner import new_chat_model
 from llms.web_search import search_web
-from orchestration.agents.haiven.coordinator import CoordinatorFactory
+from orchestration.agents.haiven.coordinator import CoordinatorFactory, ResearchBuilder
 from orchestration.agents.haiven.tools import DefinitionAccess, DeliveryAccess, coordinator_tools
 from llms.code_development_service import CodeDevelopmentService
 from orchestration.workflows.delivery.graph import build_delivery_graph
@@ -170,25 +171,38 @@ class BobaApi:
 
     def _add_coordinator(self, app: FastAPI, definition_api, delivery_api):
         """The coordinator starts and reads runs through the same GraphRuns as the
-        workflow routes, so its runs are ordinary runs of those workflows."""
-        tools = coordinator_tools(
-            self.data_repository,
-            definition=DefinitionAccess(
-                definition_api.runs, definition_api.catalogue, definition_api.read_run
-            )
+        workflow routes, so its runs are ordinary runs of those workflows. With
+        AGENTS_A2A_INTERNAL it reaches Research, Definition and Delivery over A2A
+        (/a2a/<agent>/) instead of in-process tools and a research subagent."""
+        definition = (
+            DefinitionAccess(definition_api.runs, definition_api.catalogue, definition_api.read_run)
             if definition_api
-            else None,
-            delivery=DeliveryAccess(delivery_api.runs, delivery_api.read_run, delivery_api.read_plan)
-            if delivery_api
-            else None,
+            else None
         )
-        factory = CoordinatorFactory(
-            tools,
-            self.orchestrator_checkpointer,
+        delivery = (
+            DeliveryAccess(delivery_api.runs, delivery_api.read_run, delivery_api.read_plan)
+            if delivery_api
+            else None
+        )
+        parts = dict(
             model_factory=lambda: new_chat_model(self.model_config),
             knowledge_manager=self.knowledge_manager,
             data_repository=self.data_repository,
             model_lite_id=self.model_config.lite_id,
             search=None if os.environ.get("MOCK_AI") else search_web,
         )
+        if self.config_service.is_agents_a2a_internal_enabled():
+            tools, prompt_extra, _ = internal_a2a_coordinator(
+                app, self.data_repository, ResearchBuilder(**parts), definition, delivery
+            )
+            factory = CoordinatorFactory(
+                tools,
+                self.orchestrator_checkpointer,
+                research=False,
+                prompt_extra=prompt_extra,
+                **parts,
+            )
+        else:
+            tools = coordinator_tools(self.data_repository, definition=definition, delivery=delivery)
+            factory = CoordinatorFactory(tools, self.orchestrator_checkpointer, **parts)
         ApiHaivenChat(app, factory)

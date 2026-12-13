@@ -531,7 +531,14 @@ to the checkpointer. The SSE route streams from it and can reconnect with the
 >   (Haiven Coordinator); run cards link to `/tasks?deliveryRun=` and
 >   `/workflow?definitionRun=`. The page is also in `server.py`'s allowed paths.
 > - **Toggle:** `AGENTS_ORCHESTRATOR`, effective only with `AGENTS_DEFINITION`
->   or `AGENTS_DELIVERY` on. A2A is deferred.
+>   or `AGENTS_DELIVERY` on. Exposing the coordinator over A2A is deferred.
+> - **Internal A2A** (`AGENTS_A2A_INTERNAL`, OpenSpec change `add-internal-a2a`):
+>   Research, Definition and Delivery are A2A agents under `/a2a/<agent>/`
+>   (`api/api_a2a.py`, `orchestration/a2a/`), and the coordinator reaches them
+>   with `ask_agent` / `start_agent_task` / `agent_task_status`. An A2A task is
+>   the run it started (task id = run id). Calls go to an in-process sub-app by
+>   default. The next step is running Delivery as its own service and setting
+>   `A2A_AGENT_URL_DELIVERY`.
 > - **Routing eval:** `tests/test_REAL_CALLS_coordinator_routing.py`
 >   (opt-in, `HAIVEN_COORDINATOR_EVAL=true`).
 

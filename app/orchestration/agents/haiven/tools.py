@@ -17,11 +17,13 @@ from langchain_core.tools import StructuredTool
 from orchestration.workflows.definition.stages import StageCatalogue
 from orchestration.workflows.delivery.graph import DEFAULT_MAX_CONCURRENCY
 from orchestration.workflows.delivery.task_runner import DEFAULT_AGENT_TIMEOUT_SECONDS
+from orchestration.a2a.summaries import definition_summary, delivery_summary
 from orchestration.workflows.start_rules import StartError, definition_start, delivery_start
 
 START_DEFINITION = "start_definition"
 START_DELIVERY = "start_delivery"
-START_TOOLS = (START_DEFINITION, START_DELIVERY)
+START_AGENT_TASK = "start_agent_task"  # the A2A start tool (orchestration/a2a/client_tools.py)
+START_TOOLS = (START_DEFINITION, START_DELIVERY, START_AGENT_TASK)
 
 
 @dataclass
@@ -54,57 +56,6 @@ def started_run(content) -> Optional[dict]:
     except ValueError:
         return None
     return result if result.get("runId") else None
-
-
-def definition_summary(view: dict) -> dict:
-    record = view["workflow"]
-    stages = [stage for stage in record["stages"] if stage.get("enabled")]
-    current = next(
-        (stage for stage in stages if stage["status"] not in ("completed", "skipped")),
-        None,
-    )
-    return {
-        "workflow": "definition",
-        "runId": view["runId"],
-        "projectId": record.get("projectId"),
-        "stages": [{"key": s["key"], "title": s["title"], "status": s["status"]} for s in stages],
-        "currentStage": current["key"] if current and not view["done"] else None,
-        "pausedForReview": view["paused"],
-        "running": view["running"],
-        "done": view["done"],
-        "reviewOn": "Workflow page",
-    }
-
-
-def delivery_summary(view: dict) -> dict:
-    waves = []
-    for wave in view["waves"]:
-        rows = []
-        for task in wave:
-            outcome = task.get("outcome") or {}
-            rows.append(
-                {
-                    "id": task["id"],
-                    "wbsCode": task.get("wbsCode"),
-                    "title": task.get("title"),
-                    "state": task["state"],
-                    "prUrl": outcome.get("pr_url"),
-                    "error": outcome.get("error"),
-                }
-            )
-        waves.append(rows)
-    return {
-        "workflow": "delivery",
-        "runId": view["runId"],
-        "projectId": view["projectId"],
-        "currentWave": view["currentWave"],
-        "waves": waves,
-        "failed": view["failed"],
-        "pausedAtGate": view["paused"],
-        "running": view["running"],
-        "done": view["done"],
-        "reviewOn": "Tasks page, Deliver in waves panel",
-    }
 
 
 def coordinator_tools(

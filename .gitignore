@@ -79,3 +79,5 @@ poetry.toml
 
 .mcp.json
 */.mcp.json
+# Local runtime data (SQLite databases, chat and run checkpoints): never commit
+havre-data/

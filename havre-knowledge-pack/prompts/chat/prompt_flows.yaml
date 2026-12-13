@@ -1,0 +1,276 @@
+- firstStep:
+    identifier: market-research-cards-2c7f4e9b
+  followUps:
+    - identifier: market-research-report-3d8a5b1e
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: epic-discussion-multistep-9456678f
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: requirements-constraints-volere-4a1b2c3d
+  followUps:
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: requirements-breakdown-3a845a85
+  followUps:
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: epic-discussion-multistep-9456678f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: togaf-baseline-assessment-cards-7b2e9a1c
+  followUps:
+    - identifier: togaf-baseline-dossier-8c3f1e2a
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: cost-analysis-cards-5e8b3c1a
+  followUps:
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: adr-cards-4f8a1c6e
+  followUps:
+    - identifier: adr-poc-spike-spec-3e0a5f2b
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: adr-poc-spike-cards-2f9b4e1a
+  followUps:
+    - identifier: adr-poc-spike-spec-3e0a5f2b
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: schedule-estimation-cards-6b1d3e8f
+  followUps:
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: legal-contracts-cards-8d3f5a1c
+  followUps:
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: sdlc-methodologies-cards-1a4b7c9e
+  followUps:
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: nfr-architecture-characteristics-cards-3e7a9c2d
+  followUps:
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: software-architecture-candidates-cards-8d2e4f1a
+  followUps:
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: project-objectives-cards-1f4a7c2e
+  followUps:
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+- firstStep:
+    identifier: software-specification-workflow-cards-9a4b2c1e
+  followUps:
+    - identifier: software-specification-detailed-study-7c3d1f5b
+    - identifier: product-breakdown-structure-spec-4c8d2b0f
+    - identifier: product-development-process-spec-6e0f4d2b
+    - identifier: work-breakdown-structure-spec-8a2b6f4d
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: adr-madr-spec-5a9b2d7f
+    - identifier: nfr-architecture-characteristics-spec-4f8b1d3e
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+- firstStep:
+    identifier: product-breakdown-structure-cards-3b7c1a9e
+  followUps:
+    - identifier: product-breakdown-structure-spec-4c8d2b0f
+    - identifier: product-development-process-spec-6e0f4d2b
+    - identifier: work-breakdown-structure-spec-8a2b6f4d
+    - identifier: software-specification-detailed-study-7c3d1f5b
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+- firstStep:
+    identifier: product-development-process-cards-5d9e3c1a
+  followUps:
+    - identifier: product-development-process-spec-6e0f4d2b
+    - identifier: work-breakdown-structure-spec-8a2b6f4d
+    - identifier: product-breakdown-structure-spec-4c8d2b0f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+- firstStep:
+    identifier: work-breakdown-structure-cards-7f1a5e3c
+  followUps:
+    - identifier: work-breakdown-structure-spec-8a2b6f4d
+    - identifier: quality-assurance-risk-matrix-spec-6c9f3b2e
+    - identifier: change-management-spec-8e1b5d4a
+    - identifier: product-breakdown-structure-spec-4c8d2b0f
+    - identifier: product-development-process-spec-6e0f4d2b
+    - identifier: software-specification-detailed-study-7c3d1f5b
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+- firstStep:
+    identifier: quality-assurance-risk-matrix-cards-5b8e2a1d
+  followUps:
+    - identifier: quality-assurance-risk-matrix-spec-6c9f3b2e
+    - identifier: change-management-spec-8e1b5d4a
+    - identifier: work-breakdown-structure-spec-8a2b6f4d
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: software-specification-detailed-study-7c3d1f5b
+    - identifier: product-breakdown-structure-spec-4c8d2b0f
+    - identifier: product-development-process-spec-6e0f4d2b
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f
+- firstStep:
+    identifier: change-management-cards-7d0a4c3f
+  followUps:
+    - identifier: change-management-spec-8e1b5d4a
+    - identifier: quality-assurance-risk-matrix-spec-6c9f3b2e
+    - identifier: work-breakdown-structure-spec-8a2b6f4d
+    - identifier: schedule-roadmap-report-7c2e4f9a
+    - identifier: sdlc-methodologies-report-2b5c8d1f
+    - identifier: software-specification-detailed-study-7c3d1f5b
+    - identifier: product-development-process-spec-6e0f4d2b
+    - identifier: product-breakdown-structure-spec-4c8d2b0f
+    - identifier: cost-analysis-tco-report-6f9d4a2b
+    - identifier: project-objectives-spec-2e5b8d3a
+    - identifier: requirements-constraints-volere-spec-8f9e1d2c
+    - identifier: software-architecture-candidates-spec-9c3f1e5b
+    - identifier: legal-contracts-report-9e4a6b2d
+    - identifier: togaf-gap-analysis-9d4a2b3e
+    - identifier: epic-discussion-multistep-9456678f

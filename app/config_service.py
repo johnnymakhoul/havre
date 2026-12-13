@@ -309,6 +309,14 @@ class ConfigService:
         """
         return agents_orchestrator_enabled()
 
+    def is_agents_a2a_internal_enabled(self) -> bool:
+        """The coordinator reaches Research, Definition and Delivery over A2A
+        (/a2a/<agent>/): AGENTS_A2A_INTERNAL with the coordinator available.
+
+        Off: the coordinator uses its in-process tools. See orchestration/a2a/.
+        """
+        return agents_a2a_internal_enabled()
+
     def load_sandbox_provider(self) -> str:
         """Load the configured sandbox provider, defaulting to 'e2b'."""
         env_provider = os.environ.get("SANDBOX_PROVIDER")
@@ -455,3 +463,9 @@ def agents_orchestrator_enabled() -> bool:
     return _env_flag("AGENTS_ORCHESTRATOR") and (
         _env_flag("AGENTS_DEFINITION") or _env_flag("AGENTS_DELIVERY")
     )
+
+
+def agents_a2a_internal_enabled() -> bool:
+    """AGENTS_A2A_INTERNAL on and the coordinator available: the internal A2A
+    agents only serve the coordinator."""
+    return _env_flag("AGENTS_A2A_INTERNAL") and agents_orchestrator_enabled()

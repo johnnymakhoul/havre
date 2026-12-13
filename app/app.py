@@ -60,6 +60,11 @@ class App:
                 "WARNING: AGENTS_ORCHESTRATOR is on but neither AGENTS_DEFINITION nor "
                 "AGENTS_DELIVERY is: the Haiven coordinator is off."
             )
+        if os.getenv("AGENTS_A2A_INTERNAL", "false").lower() == "true" and not orchestrator_on:
+            print(
+                "WARNING: AGENTS_A2A_INTERNAL is on but the Haiven coordinator is off: "
+                "the internal A2A agents are off."
+            )
         checkpointer = None
         if definition_on or delivery_on:
             checkpointer = sqlite_checkpointer(

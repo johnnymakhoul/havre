@@ -81,14 +81,21 @@ Deep Agents' `interrupt_on` is set per tool name and cannot look at arguments. S
 
 ### 5. Registry and transport
 `orchestration/a2a/registry.py` maps each agent name to either:
-- an in-process ASGI app: an `httpx.AsyncClient(transport=ASGITransport(app=<agent app>), base_url="http://a2a.local/a2a/<agent>")`;
-- or, when `A2A_AGENT_URL_<AGENT>` is set, a plain `httpx.AsyncClient` to that URL.
+- its in-process sub-app: `httpx.AsyncClient(transport=ASGITransport(app=<agent app>), base_url="http://a2a.local")`;
+- or, when `A2A_AGENT_URL_<AGENT>` is set, a plain `httpx.AsyncClient` to that URL, sending `X-API-Key` from `A2A_AGENT_API_KEY`.
 
-It resolves cards once with the SDK's card resolver and creates SDK clients from them.
+It resolves each card once with `A2ACardResolver`. It then points the card's interface URL at that base URL, because the served card names the public URL (`A2A_PUBLIC_BASE_URL`, default `http://localhost:8080`).
 
-The in-process transport targets the agent's own sub-app, not the outer app. The call therefore does not go through `check_authentication`. The coordinator is already inside an authenticated chat turn, and the user is passed in the message metadata (the spec's "on behalf of the user of the chat turn"). For a configured remote URL, the client sends an `X-API-Key` from `A2A_AGENT_API_KEY`.
+The in-process transport targets the agent's own sub-app, not the outer app, so the call does not go through `check_authentication`. The coordinator is already inside an authenticated chat turn. Nothing in the agents depends on the user, so no user is passed along.
 
-The tools are sync `StructuredTool`s, matching the current tools. Each call runs its async client call to completion on a private event loop, because the coordinator runs in a worker thread.
+**One event loop for in-process calls.** The SDK's request handler keeps asyncio tasks between calls (an active task per task id), so it cannot be shared across event loops:
+- The registry runs every call on its own long-lived loop, in one daemon thread. The sync tools submit coroutines to it with `run_coroutine_threadsafe`.
+- `ApiA2A` builds two sets of agent apps. One set is mounted and served on the server's loop. The other set is called only on the registry's loop.
+- The task stores are not shared between the two sets. Run tasks still agree, because both stores read the run.
+- `interrupted_task_timeout=120` releases the SDK's active task of a task waiting for input, so it does not stay alive until garbage collection. Its pending coroutines being finalised on another thread deadlocked a queue lock in tests.
+- `AgentRegistry.close()` cancels the loop's tasks and stops it. Tests call it; in the app the registry lives as long as the process.
+
+The tool argument holding the skill's arguments is called `arguments`. LangChain's tool schemas reject a parameter named `args`.
 
 ### 6. Toggle and wiring
 - `ConfigService.a2a_internal_enabled()` checks `AGENTS_A2A_INTERNAL` together with the existing coordinator check. `app.py` logs a warning when `AGENTS_A2A_INTERNAL` is on and the coordinator is off.
@@ -103,6 +110,14 @@ Pin `a2a-sdk` to the current minor version and check these names against it befo
 - `AgentExecutor`, `RequestContext`, `EventQueue`, `TaskUpdater`, `TaskStore`;
 - `A2ACardResolver`, `ClientFactory`;
 - `AgentCard`, `AgentSkill`, `DataPart`.
+
+**Checked against `a2a-sdk` 1.4.1 (A2A protocol 1.0), pinned `~1.4.1` with the `fastapi` extra.** Differences from 0.3:
+- Types are protobuf messages (`a2a.types`). `Part` has `text` / `data` fields instead of `TextPart` / `DataPart`. Use the helpers in `a2a.helpers.proto_helpers` (`new_data_part`, `get_data_parts`, `new_text_message`, `new_task`). Numbers in data parts come back as floats, so integer arguments have to be narrowed.
+- There is no `A2AFastAPIApplication`. Routes come from `create_agent_card_routes(card)` and `create_jsonrpc_routes(handler, rpc_url="/")`, mounted on a sub-app per agent.
+- `DefaultRequestHandler` (V2) takes `agent_executor`, `task_store` and `agent_card`. A plain `TaskStore` is wrapped by `LegacyTaskStoreAdapter`, so `RunTaskStore.get` (a subclass of `InMemoryTaskStore`) is what `tasks/get` reads. Its cancel would record CANCELED for a task that has no active executor, so the handler subclass overrides `on_cancel_task` to raise `UnsupportedOperationError`.
+- The executor must enqueue a `Task` (`new_task(...)`) before any `TaskUpdater` status event. It may return while the task is `working`; `message/send` then returns that task.
+- `AgentInterface` needs `protocol_binding="JSONRPC"`, `url` and `protocol_version="1.0"`. Message metadata is read from `context.message.metadata`, not `context.metadata`.
+- Client: `A2ACardResolver(http, base_url).get_agent_card()`, then `ClientFactory(ClientConfig(streaming=False, httpx_client=http)).create(card)`. `send_message` is an async iterator of `StreamResponse`, and `get_task` / `cancel_task` take `GetTaskRequest` / `CancelTaskRequest`. Errors are raised as `a2a.utils.errors.*`.
 
 If `TaskStore.get` cannot be overridden as described in decision 2, fall back to a custom request-handler `on_get_task` that reads the run. That changes nothing in the spec.
 

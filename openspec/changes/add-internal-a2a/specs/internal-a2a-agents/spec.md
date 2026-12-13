@@ -108,14 +108,14 @@ Cancelling a task SHALL be answered with the A2A unsupported-operation error, an
 - **THEN** the response is the task-not-found error
 
 ### Requirement: Access control
-The `/a2a/*` routes SHALL require the same authentication as Haiven's other API routes: a signed-in session, or an API key when API-key authentication is enabled. The agent card routes SHALL be protected in the same way. A call the coordinator makes to an agent within the same process SHALL be made on behalf of the user of the chat turn.
+The `/a2a/*` routes, the agent card routes included, SHALL require the same authentication as Haiven's other API routes (a signed-in session; requests without one are redirected to sign in). A call the coordinator makes to an agent in the same process SHALL NOT go over HTTP: it runs inside the coordinator's chat turn, which has already passed that authentication.
 
 #### Scenario: Unauthenticated request
-- **WHEN** a request without a session or a valid API key fetches `/a2a/delivery/.well-known/agent-card.json`
-- **THEN** it is refused as unauthenticated, as other API routes are
+- **WHEN** a request without a session fetches `/a2a/delivery/.well-known/agent-card.json`
+- **THEN** it is redirected to sign in, as other API routes are
 
 ### Requirement: Coordinator over A2A
-When the internal A2A agents are available, the coordinator SHALL reach Research, Definition and Delivery only through A2A, using three tools:
+When the internal A2A agents are available, the coordinator SHALL reach Research, Definition and Delivery only through A2A, using three tools, each taking an agent, a skill and the skill's arguments:
 - `ask_agent`: for skills not tagged `starts-run`.
 - `start_agent_task`: for skills tagged `starts-run`.
 - `agent_task_status`: reads a task by agent and task id.
@@ -146,7 +146,7 @@ A call to `start_agent_task` SHALL always pause the turn for the user's approve 
 - **THEN** the tool result carries the agent's rejection message, no run event is emitted, and the coordinator can explain the problem
 
 ### Requirement: Agent location
-Each agent SHALL be reached in the same process by default, with no network hop. For each agent, a configured base URL SHALL make the coordinator reach it at that URL instead, through its agent card. The coordinator's behavior SHALL NOT depend on where an agent runs.
+Each agent SHALL be reached in the same process by default, with no network hop. For each agent, a configured base URL SHALL make the coordinator fetch the agent's card from that URL and send its messages to that URL, whatever URL the card itself names. The coordinator's behavior SHALL NOT depend on where an agent runs.
 
 #### Scenario: Default
 - **WHEN** no agent URL is configured

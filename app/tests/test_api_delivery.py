@@ -196,7 +196,7 @@ def test_a_wave_finishes_when_the_client_disconnects(client, runner):
 # --- toggle: the routes exist only when a checkpointer is injected --------
 
 
-def boba_client(repository, **checkpointers):
+def boba_client(repository, a2a=False, **checkpointers):
     from unittest.mock import MagicMock
 
     from api.boba_api import BobaApi
@@ -205,6 +205,7 @@ def boba_client(repository, **checkpointers):
     config_service = MagicMock()
     config_service.load_sandbox_provider.return_value = "e2b"
     config_service.is_api_key_auth_enabled.return_value = False
+    config_service.is_agents_a2a_internal_enabled.return_value = a2a
     boba = BobaApi(
         prompts_factory, MagicMock(), MagicMock(), config_service, MagicMock(), MagicMock(),
         data_repository=repository, **checkpointers,
