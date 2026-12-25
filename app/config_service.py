@@ -326,6 +326,14 @@ class ConfigService:
         """
         return recover_on_start_enabled()
 
+    def is_reference_apps_enabled(self) -> bool:
+        """Anchor sandbox coding agents to reference apps (REFERENCE_APPS_ENABLED).
+
+        Off: PoC spikes use the static templates and prompts are unchanged.
+        See llms/sandbox/reference_apps.py.
+        """
+        return reference_apps_enabled()
+
     def load_sandbox_provider(self) -> str:
         """Load the configured sandbox provider, defaulting to 'e2b'."""
         env_provider = os.environ.get("SANDBOX_PROVIDER")
@@ -468,6 +476,10 @@ def _env_flag(name: str) -> bool:
 
 def recover_on_start_enabled() -> bool:
     return _env_flag("AGENTS_RECOVER_ON_START")
+
+
+def reference_apps_enabled() -> bool:
+    return _env_flag("REFERENCE_APPS_ENABLED")
 
 
 def agents_orchestrator_enabled() -> bool:

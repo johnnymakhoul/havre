@@ -32,7 +32,8 @@ from llms.chats import (
 from knowledge_manager import KnowledgeManager
 from llms.image_description_service import ImageDescriptionService
 from prompts.prompts_factory import PromptsFactory
-from config_service import ConfigService
+from config_service import ConfigService, reference_apps_enabled
+from llms.sandbox.reference_apps import ReferenceAppResolver
 from disclaimer_and_guidelines import DisclaimerAndGuidelinesService
 from prompts.inspirations import InspirationsManager
 from auth.api_key_auth_service import ApiKeyAuthService
@@ -128,12 +129,25 @@ class BobaApi:
         ApiFeatures(app)
         ApiRules(app, self.config_service)
         ApiPersistence(app, self.data_repository)
-        ApiPoc(app, self.config_service, data_repository=self.data_repository)
+        # One resolver for PoC spikes and WBS tasks; reads REFERENCE_APPS_ENABLED per run.
+        reference_resolver = ReferenceAppResolver(
+            enabled=reference_apps_enabled,
+            data_repository=self.data_repository,
+            defaults_dir=self._reference_apps_dir(),
+        )
+        ApiPoc(
+            app,
+            self.config_service,
+            data_repository=self.data_repository,
+            reference_resolver=reference_resolver,
+        )
         ApiGitHub(app, self.data_repository)
         # One service for the task endpoints and delivery runs, so both share
         # its sandboxes and its lock on the task list.
         dev_service = CodeDevelopmentService(
-            config_service=self.config_service, data_repository=self.data_repository
+            config_service=self.config_service,
+            data_repository=self.data_repository,
+            reference_resolver=reference_resolver,
         )
         ApiDevelopment(
             app,
@@ -155,6 +169,13 @@ class BobaApi:
         # Only register API key management endpoints if API key auth is enabled
         if self.api_key_auth_service and self.config_service.is_api_key_auth_enabled():
             ApiKeyManagementAPI(app, self.api_key_auth_service, self.config_service)
+
+    def _reference_apps_dir(self):
+        """<knowledge pack>/reference-apps: Havre's default reference apps."""
+        try:
+            return os.path.join(self.config_service.load_knowledge_pack_path(), "reference-apps")
+        except Exception:
+            return None
 
     def _recover_runs(self, definition_api, delivery_api):
         """Runs a crash or restart cut off mid-step: logged, and continued in the

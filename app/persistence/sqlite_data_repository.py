@@ -500,6 +500,8 @@ class SqliteDataRepository(DataRepositoryInterface):
             }
             if "github" in project_data and project_data["github"] is not None:
                 new_project["github"] = copy.deepcopy(project_data["github"])
+            if project_data.get("referenceApps") is not None:
+                new_project["referenceApps"] = copy.deepcopy(project_data["referenceApps"])
             if project_data.get("skills") is not None:
                 new_project["skills"] = clean_skill_names(project_data["skills"])
 
@@ -558,6 +560,8 @@ class SqliteDataRepository(DataRepositoryInterface):
                         if updates["github"] is not None
                         else None
                     )
+                if "referenceApps" in updates and updates["referenceApps"] is not None:
+                    project["referenceApps"] = copy.deepcopy(updates["referenceApps"])
 
                 with conn:
                     conn.execute(
