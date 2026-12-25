@@ -14,6 +14,7 @@ class CreateProjectRequest(BaseModel):
     timestamp: Optional[int] = None
     github: Optional[Dict[str, Any]] = None
     skills: Optional[List[str]] = None  # pinned skills, e.g. ["stack/kafka"]
+    referenceApps: Optional[List[Dict[str, Any]]] = None
 
 
 class UpdateProjectRequest(BaseModel):
@@ -22,6 +23,28 @@ class UpdateProjectRequest(BaseModel):
     sections: Optional[List[str]] = None
     github: Optional[Dict[str, Any]] = None
     skills: Optional[List[str]] = None  # pinned skills, e.g. ["stack/kafka"]
+    referenceApps: Optional[List[Dict[str, Any]]] = None
+
+
+def validate_reference_apps(reference_apps: Optional[List[Dict[str, Any]]]) -> None:
+    """Reject entries without name, repoUrl or runtime, and duplicate names (400)."""
+    if reference_apps is None:
+        return
+    seen = set()
+    for entry in reference_apps:
+        if not isinstance(entry, dict):
+            raise HTTPException(status_code=400, detail="Reference app must be an object")
+        for field in ("name", "repoUrl", "runtime"):
+            if not str(entry.get(field) or "").strip():
+                raise HTTPException(
+                    status_code=400, detail=f"Reference app '{field}' is required"
+                )
+        name = entry["name"].strip()
+        if name in seen:
+            raise HTTPException(
+                status_code=400, detail=f"Duplicate reference app name '{name}'"
+            )
+        seen.add(name)
 
 
 class ActiveProjectRequest(BaseModel):
@@ -137,6 +160,7 @@ class ApiPersistence:
         def create_project(request: CreateProjectRequest):
             if not request.name or not request.name.strip():
                 raise HTTPException(status_code=400, detail="Project name is required")
+            validate_reference_apps(request.referenceApps)
             project = self.data_repository.add_project(request.model_dump())
             return {
                 "project": project,
@@ -150,6 +174,7 @@ class ApiPersistence:
 
         @self.app.put("/api/projects/{project_id}")
         def update_project(project_id: str, request: UpdateProjectRequest):
+            validate_reference_apps(request.referenceApps)
             updates = {k: v for k, v in request.model_dump().items() if v is not None}
             updated = self.data_repository.update_project(project_id, updates)
             if not updated:

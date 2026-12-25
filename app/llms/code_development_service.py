@@ -15,6 +15,21 @@ from logger import HaivenLogger
 from llms.github_service import GitHubService
 from llms.sandbox.base import SandboxStrategy
 from llms.sandbox.factory import SandboxStrategyFactory
+from llms.sandbox.reference_apps import (
+    ANCHOR,
+    APP_DIR,
+    NONE,
+    REFERENCE_DIR,
+    TARGET_CONVENTION_FILES,
+    InstalledReference,
+    ReferenceAppResolver,
+    ReferenceInstaller,
+    anchor_prompt_section,
+    detect_runtime,
+    find_first_file,
+    provenance,
+    target_conventions_section,
+)
 
 
 def format_pi_output(raw_text: str) -> str:
@@ -69,8 +84,12 @@ class CodeDevelopmentService:
         gemini_api_key: Optional[str] = None,
         sandbox_strategy: Optional[SandboxStrategy] = None,
         data_repository: Optional[Any] = None,
+        reference_resolver: Optional[ReferenceAppResolver] = None,
+        reference_installer: Optional[ReferenceInstaller] = None,
     ):
         self.config_service = config_service
+        self.reference_resolver = reference_resolver or ReferenceAppResolver()
+        self.reference_installer = reference_installer or ReferenceInstaller()
         self._explicit_gemini_key = gemini_api_key
         self.sandbox_strategy: SandboxStrategy = (
             sandbox_strategy
@@ -119,6 +138,8 @@ class CodeDevelopmentService:
         pdp_ref: str = "",
         runtime: str = "node",
         dependencies: Optional[List[str]] = None,
+        reference: Optional[InstalledReference] = None,
+        target_conventions: Optional[str] = None,
     ) -> str:
         """Construct a structured, high-context prompt for the in-sandbox Pi coding agent
 
@@ -144,6 +165,12 @@ class CodeDevelopmentService:
             f"4. **Verification & Clean Exit**: Run the project's build and test commands (e.g. `npm test`, `npm run build`, `pytest`, `python3 -m unittest`).\n"
             f"5. **Zero Error Policy**: If any test, typecheck, or build error occurs, fix it immediately until all tests pass with a zero exit code.\n"
             f"6. **Maintain Code Cleanliness**: Remove temporary debug logs or artifacts prior to completing."
+        ) + (
+            anchor_prompt_section(reference)
+            if reference
+            else target_conventions_section(target_conventions)
+            if target_conventions
+            else ""
         )
 
     def create_zip_archive(self, files: Dict[str, str]) -> str:
@@ -228,6 +255,7 @@ class CodeDevelopmentService:
                 "status": "failed",
                 "wbs_code": wbs_code,
                 "title": title,
+                **provenance(None, NONE),
             }
 
         resolved_gh = self.resolve_github_config(project_id, github_config)
@@ -261,6 +289,7 @@ class CodeDevelopmentService:
 
         feature_branch = None
         base_branch = "main"
+        installed_reference: Optional[InstalledReference] = None
 
         try:
             log(f"==================================================")
@@ -382,6 +411,26 @@ class CodeDevelopmentService:
                         timeout=30,
                     )
 
+            # Anchor to a project reference app of the target's language
+            target_conventions = None
+            if gh_repo_url and gh_token and self.reference_resolver.is_enabled():
+                detected = detect_runtime(sandbox, APP_DIR)
+                if detected and detected != runtime:
+                    log(f"Detected {detected} target repository (task runtime was {runtime}).")
+                    runtime = detected
+            resolution = self.reference_resolver.resolve(project_id, runtime, ANCHOR)
+            for notice in resolution.notices:
+                log(notice)
+            for candidate in resolution.candidates:
+                installed_reference = self.reference_installer.install(
+                    sandbox, candidate, REFERENCE_DIR, keep_git=True, read_only=True, log=log
+                )
+                if installed_reference:
+                    break
+            if not installed_reference and self.reference_resolver.is_enabled():
+                found = find_first_file(sandbox, APP_DIR, list(TARGET_CONVENTION_FILES))
+                target_conventions = f"{APP_DIR}/{found}" if found else None
+
             # 2. Configure Pi Coding Agent in Sandbox
             log("Configuring Node.js 22+ & Pi coding agent (@earendil-works/pi-coding-agent)...")
             setup_script = (
@@ -422,6 +471,8 @@ class CodeDevelopmentService:
                 pdp_ref=pdp_ref,
                 runtime=runtime,
                 dependencies=deps,
+                reference=installed_reference,
+                target_conventions=target_conventions,
             )
             sandbox.write_file("/home/user/pi_prompt.txt", prompt_content)
 
@@ -565,6 +616,7 @@ class CodeDevelopmentService:
                 "tests_passed": tests_passed,
                 "sandbox_id": sandbox_id,
                 "updated_at": int(time.time() * 1000),
+                **provenance(installed_reference, NONE),
             }
             if attempt_key:
                 execution_record["attempt_key"] = attempt_key
@@ -590,6 +642,7 @@ class CodeDevelopmentService:
                 "pr_info": github_pr_info,
                 "tests_passed": tests_passed,
                 "logs": "\n".join(all_logs),
+                **provenance(installed_reference, NONE),
             }
 
         except Exception as e:
@@ -604,6 +657,7 @@ class CodeDevelopmentService:
                 "title": title,
                 "logs": "\n".join(all_logs),
                 "sandbox_id": sandbox_id,
+                **provenance(installed_reference, NONE),
             }
 
     def _update_task_in_repo(

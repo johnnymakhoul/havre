@@ -12,6 +12,19 @@ from logger import HaivenLogger
 from llms.github_service import GitHubService
 from llms.sandbox.base import SandboxStrategy
 from llms.sandbox.factory import SandboxStrategyFactory
+from llms.sandbox.reference_apps import (
+    ANCHOR,
+    APP_DIR,
+    NONE,
+    REFERENCE_DIR,
+    SEED,
+    STATIC,
+    ReferenceAppResolver,
+    ReferenceInstaller,
+    anchor_prompt_section,
+    provenance,
+    seed_prompt_section,
+)
 
 
 class PocSandboxService:
@@ -22,6 +35,8 @@ class PocSandboxService:
         config_service=None,
         gemini_api_key: Optional[str] = None,
         sandbox_strategy: Optional[SandboxStrategy] = None,
+        reference_resolver: Optional[ReferenceAppResolver] = None,
+        reference_installer: Optional[ReferenceInstaller] = None,
     ):
         self.config_service = config_service
         self._explicit_gemini_key = gemini_api_key
@@ -29,6 +44,8 @@ class PocSandboxService:
             sandbox_strategy
             or SandboxStrategyFactory.get_strategy(config_service=config_service)
         )
+        self.reference_resolver = reference_resolver or ReferenceAppResolver()
+        self.reference_installer = reference_installer or ReferenceInstaller()
         self.active_sandboxes: Dict[str, Dict[str, Any]] = {}
 
     def get_sandbox_provider(self) -> str:
@@ -171,12 +188,30 @@ class PocSandboxService:
         keep_alive_for_preview: bool = True,
         on_log: Optional[Any] = None,
         github_config: Optional[Dict[str, Any]] = None,
+        project_id: Optional[str] = None,
+        reference_app: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Execute the PoC using Pi in the configured Sandbox strategy, deploy background server, and expose preview URL."""
-        if not files and not (github_config and github_config.get("repoUrl")):
+        """Execute the PoC using Pi in the configured Sandbox strategy, deploy background server, and expose preview URL.
+
+        A greenfield spike (no files, no repo) is seeded from a reference app
+        when one resolves, else from the static templates; a spike on a repo or
+        on given files is anchored to a project reference app. See
+        llms/sandbox/reference_apps.py."""
+        mode = (
+            SEED
+            if not files and not (github_config and github_config.get("repoUrl"))
+            else ANCHOR
+        )
+        resolution = self.reference_resolver.resolve(
+            project_id, runtime, mode, name=reference_app
+        )
+        if resolution.candidates:
+            runtime = resolution.runtime
+        if mode == SEED:
             files = self.generate_default_files_for_adr(adr_title, adr_content, runtime)
         elif not files:
             files = {}
+        unresolved = provenance(None, STATIC if mode == SEED else NONE)
 
         if not prompt:
             prompt = self.generate_spike_prompt(
@@ -210,6 +245,7 @@ class PocSandboxService:
                 "runtime": runtime,
                 "execution_mode": f"{provider}_error",
                 "summary": err_msg,
+                **unresolved,
             }
 
         try:
@@ -228,6 +264,9 @@ class PocSandboxService:
                 keep_alive_for_preview=keep_alive_for_preview,
                 on_log=on_log,
                 github_config=github_config,
+                mode=mode,
+                reference_candidates=resolution.candidates,
+                reference_notices=resolution.notices,
             )
         except Exception as e:
             err_msg = f"Failed to execute PoC in {provider} sandbox: {e}"
@@ -246,6 +285,7 @@ class PocSandboxService:
                 "runtime": runtime,
                 "execution_mode": f"{provider}_error",
                 "summary": err_msg,
+                **unresolved,
             }
 
     def _execute_with_sandbox(
@@ -264,6 +304,9 @@ class PocSandboxService:
         keep_alive_for_preview: bool,
         on_log: Optional[Any] = None,
         github_config: Optional[Dict[str, Any]] = None,
+        mode: str = SEED,
+        reference_candidates: Optional[List[Any]] = None,
+        reference_notices: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         provider = self.get_sandbox_provider()
         sandbox = self.sandbox_strategy.create_sandbox(timeout_seconds=timeout_seconds)
@@ -275,6 +318,7 @@ class PocSandboxService:
         gh_repo_url = gh_conf.get("repoUrl")
         gh_token = gh_conf.get("token")
         feature_branch = None
+        installed_reference = None
 
         def log(msg: str):
             sanitized = (
@@ -333,6 +377,19 @@ class PocSandboxService:
                 except Exception as gh_err:
                     log(f"Warning: Failed to clone GitHub repository: {gh_err}")
 
+            for notice in reference_notices or []:
+                log(notice)
+
+            # Seed: the first reference app that installs replaces the static templates
+            if mode == SEED:
+                for candidate in reference_candidates or []:
+                    installed_reference = self.reference_installer.install(
+                        sandbox, candidate, APP_DIR, keep_git=False, read_only=False, log=log
+                    )
+                    if installed_reference:
+                        files = {}
+                        break
+
             # Write input/seed files if any
             for path, content in files.items():
                 target_path = (
@@ -342,6 +399,21 @@ class PocSandboxService:
                     sandbox.write_file(target_path, content)
                 except Exception as ex:
                     HaivenLogger.get().warn(f"Could not write file {target_path}: {ex}")
+
+            # Anchor: a project reference app sits read-only next to the code
+            if mode == ANCHOR:
+                for candidate in reference_candidates or []:
+                    installed_reference = self.reference_installer.install(
+                        sandbox, candidate, REFERENCE_DIR, keep_git=True, read_only=True, log=log
+                    )
+                    if installed_reference:
+                        break
+            if installed_reference:
+                prompt = prompt + (
+                    seed_prompt_section(installed_reference)
+                    if mode == SEED
+                    else anchor_prompt_section(installed_reference)
+                )
 
             # Ensure Node.js 22+ and Pi coding agent are installed
             log(
@@ -530,6 +602,7 @@ class PocSandboxService:
                 "execution_mode": f"{provider}_cloud",
                 "summary": f"PoC built and deployed successfully with Pi! Live preview available at {public_url}",
                 "github_pr": github_pr_info,
+                **provenance(installed_reference, STATIC if mode == SEED else NONE),
             }
 
             if keep_alive_for_preview:
@@ -578,6 +651,7 @@ class PocSandboxService:
                 "runtime": runtime,
                 "execution_mode": f"{provider}_error",
                 "summary": f"PoC execution failed: {str(exc)}",
+                **provenance(installed_reference, STATIC if mode == SEED else NONE),
             }
 
     def get_preview_session(self, sandbox_id: str) -> Optional[Dict[str, Any]]:

@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from llms.poc_sandbox_service import PocSandboxService
+from llms.sandbox.reference_apps import ReferenceAppResolver
 from config_service import ConfigService
 
 
@@ -26,6 +27,7 @@ class PocExecutionRequest(BaseModel):
     keep_alive_for_preview: Optional[bool] = True
     project_id: Optional[str] = None
     github_config: Optional[Dict[str, Any]] = None
+    reference_app: Optional[str] = None  # name of a project reference app
 
 
 class PocInstructionRequest(BaseModel):
@@ -39,9 +41,12 @@ class ApiPoc:
         config_service: Optional[ConfigService] = None,
         poc_service: Optional[PocSandboxService] = None,
         data_repository: Optional[Any] = None,
+        reference_resolver: Optional[ReferenceAppResolver] = None,
     ):
         self.config_service = config_service
-        self.poc_service = poc_service or PocSandboxService(config_service=config_service)
+        self.poc_service = poc_service or PocSandboxService(
+            config_service=config_service, reference_resolver=reference_resolver
+        )
         self.data_repository = data_repository
 
         @app.get("/api/debug/threads")
@@ -121,6 +126,8 @@ class ApiPoc:
                             keep_alive_for_preview=True if body.keep_alive_for_preview is None else body.keep_alive_for_preview,
                             on_log=on_log,
                             github_config=gh_config,
+                            project_id=body.project_id,
+                            reference_app=body.reference_app,
                         )
                         log_queue.put({"type": "result", "data": res})
                     except Exception as exc:
@@ -168,6 +175,8 @@ class ApiPoc:
                     agent_timeout_seconds=body.agent_timeout_seconds or 900,
                     keep_alive_for_preview=True if body.keep_alive_for_preview is None else body.keep_alive_for_preview,
                     github_config=gh_config,
+                    project_id=body.project_id,
+                    reference_app=body.reference_app,
                 )
                 return JSONResponse(result)
             except Exception as e:

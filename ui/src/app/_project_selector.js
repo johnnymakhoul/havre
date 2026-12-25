@@ -20,6 +20,11 @@ import {
   DEFAULT_PROJECT_SECTIONS,
 } from "./_local_store";
 import { PROJECT_SECTION_OPTIONS } from "./_navigation_items";
+import { getFeatureTogglesAsJson } from "./feature_toggle";
+import ReferenceAppsEditor, {
+  cleanReferenceApps,
+  referenceAppsError,
+} from "./_reference_apps_editor";
 
 const ProjectSelector = ({ onProjectChange }) => {
   const [projects, setProjects] = useState(() => getProjects());
@@ -49,6 +54,10 @@ const ProjectSelector = ({ onProjectChange }) => {
   const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState(null);
 
+  // Reference apps (REFERENCE_APPS_ENABLED)
+  const [referenceAppsEnabled, setReferenceAppsEnabled] = useState(false);
+  const [editReferenceApps, setEditReferenceApps] = useState([]);
+
   const syncProjects = () => {
     const updatedProjects = getProjects();
     const currentActive = getActiveProject();
@@ -58,6 +67,17 @@ const ProjectSelector = ({ onProjectChange }) => {
       onProjectChange(currentActive);
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    getFeatureTogglesAsJson().then((toggles) => {
+      if (active)
+        setReferenceAppsEnabled(toggles?.REFERENCE_APPS_ENABLED === true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     syncProjects();
@@ -99,6 +119,7 @@ const ProjectSelector = ({ onProjectChange }) => {
     setGithubBranch(gh.defaultBranch || "main");
     setGithubToken(gh.token || "");
     setGithubDraftPr(gh.draftPr !== false);
+    setEditReferenceApps(activeProject.referenceApps || []);
     setConnectionStatus(null);
     setIsEditModalOpen(true);
   };
@@ -110,7 +131,9 @@ const ProjectSelector = ({ onProjectChange }) => {
 
   const handleTestConnection = async () => {
     if (!githubRepoUrl.trim() || !githubToken.trim()) {
-      toast.error("Please provide both Repository URL and Personal Access Token");
+      toast.error(
+        "Please provide both Repository URL and Personal Access Token",
+      );
       return;
     }
     setIsTestingConnection(true);
@@ -202,12 +225,23 @@ const ProjectSelector = ({ onProjectChange }) => {
         }
       : null;
 
-    const updated = updateProject(activeProject.id, {
+    const updates = {
       name: editName.trim(),
       description: editDescription.trim(),
       sections: editSections,
       github: githubConfig,
-    });
+    };
+    if (referenceAppsEnabled) {
+      const referenceApps = cleanReferenceApps(editReferenceApps);
+      const error = referenceAppsError(referenceApps);
+      if (error) {
+        toast.error(error);
+        return;
+      }
+      updates.referenceApps = referenceApps;
+    }
+
+    const updated = updateProject(activeProject.id, updates);
 
     if (updated) {
       toast.success(`Project "${updated.name}" updated!`);
@@ -228,11 +262,19 @@ const ProjectSelector = ({ onProjectChange }) => {
   const projectOptions = projects.map((project) => ({
     value: project.id,
     label: (
-      <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <span
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
         <span>{project.name}</span>
         {project.github?.repoUrl && (
           <Tooltip title={`Linked to ${project.github.repoUrl}`}>
-            <RiGithubFill style={{ marginLeft: "6px", color: "#1677ff", fontSize: "14px" }} />
+            <RiGithubFill
+              style={{ marginLeft: "6px", color: "#1677ff", fontSize: "14px" }}
+            />
           </Tooltip>
         )}
       </span>
@@ -270,7 +312,11 @@ const ProjectSelector = ({ onProjectChange }) => {
       </div>
 
       <div className="project-form-field" style={{ marginBottom: "10px" }}>
-        <label className="label" htmlFor="github-repo-url" style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}>
+        <label
+          className="label"
+          htmlFor="github-repo-url"
+          style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}
+        >
           Repository URL
         </label>
         <Input
@@ -285,7 +331,11 @@ const ProjectSelector = ({ onProjectChange }) => {
 
       <div style={{ display: "flex", gap: "10px", marginBottom: "10px" }}>
         <div style={{ flex: 1 }}>
-          <label className="label" htmlFor="github-branch-input" style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}>
+          <label
+            className="label"
+            htmlFor="github-branch-input"
+            style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}
+          >
             Target Branch
           </label>
           <Input
@@ -299,21 +349,36 @@ const ProjectSelector = ({ onProjectChange }) => {
         </div>
 
         <div style={{ flex: 1.5 }}>
-          <label className="label" htmlFor="github-token-input" style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}>
+          <label
+            className="label"
+            htmlFor="github-token-input"
+            style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}
+          >
             Personal Access Token (PAT)
           </label>
           <Input.Password
             id="github-token-input"
             value={githubToken}
             onChange={(e) => setGithubToken(e.target.value)}
-            placeholder={activeProject?.github?.token ? "•••••••• (configured)" : "Fine-grained PAT with repo scope"}
+            placeholder={
+              activeProject?.github?.token
+                ? "•••••••• (configured)"
+                : "Fine-grained PAT with repo scope"
+            }
             data-testid="github-token-input"
             size="small"
           />
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: "8px",
+        }}
+      >
         <Checkbox
           checked={githubDraftPr}
           onChange={(e) => setGithubDraftPr(e.target.checked)}
@@ -450,7 +515,10 @@ const ProjectSelector = ({ onProjectChange }) => {
         </div>
 
         <div className="project-form-field" style={{ marginTop: "12px" }}>
-          <label className="label" style={{ display: "block", marginBottom: "6px" }}>
+          <label
+            className="label"
+            style={{ display: "block", marginBottom: "6px" }}
+          >
             Project Sections (Software Delivery)
           </label>
           <Checkbox.Group
@@ -501,7 +569,10 @@ const ProjectSelector = ({ onProjectChange }) => {
         </div>
 
         <div className="project-form-field" style={{ marginTop: "12px" }}>
-          <label className="label" style={{ display: "block", marginBottom: "6px" }}>
+          <label
+            className="label"
+            style={{ display: "block", marginBottom: "6px" }}
+          >
             Project Sections (Software Delivery)
           </label>
           <Checkbox.Group
@@ -513,6 +584,13 @@ const ProjectSelector = ({ onProjectChange }) => {
         </div>
 
         {renderGitHubFormFields()}
+
+        {referenceAppsEnabled && (
+          <ReferenceAppsEditor
+            value={editReferenceApps}
+            onChange={setEditReferenceApps}
+          />
+        )}
       </Modal>
     </div>
   );

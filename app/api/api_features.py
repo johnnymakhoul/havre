@@ -7,6 +7,7 @@ from config_service import (
     agents_a2a_internal_enabled,
     agents_orchestrator_enabled,
     recover_on_start_enabled,
+    reference_apps_enabled,
 )
 
 
@@ -33,6 +34,7 @@ class ApiFeatures:
                 "AGENTS_ORCHESTRATOR": agents_orchestrator_enabled(),
                 "AGENTS_A2A_INTERNAL": agents_a2a_internal_enabled(),
                 "AGENTS_RECOVER_ON_START": recover_on_start_enabled(),
+                "REFERENCE_APPS_ENABLED": reference_apps_enabled(),
             }
 
             return JSONResponse(content=features)
