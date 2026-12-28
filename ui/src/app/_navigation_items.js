@@ -16,6 +16,7 @@ import {
   RiBriefcase2Line,
   RiKanbanView2,
   RiSparkling2Line,
+  RiRobot2Line,
 } from "react-icons/ri";
 
 // Keeping the implementation of menu items for the "static" features in one place
@@ -61,7 +62,8 @@ export const PROJECT_SECTION_OPTIONS = [
 export const initialiseMenuCategoriesForSidebar = (
   isThoughtworksInstance,
   projectSections = null,
-  { orchestrator = false } = {}, // AGENTS_ORCHESTRATOR: the Haiven coordinator chat
+  // AGENTS_ORCHESTRATOR: the Haiven coordinator chat; AGENTS_FACTORY: the Discord factory
+  { orchestrator = false, factory = false } = {},
 ) => {
   const isSectionEnabled = (sectionKey) => {
     if (!Array.isArray(projectSections)) {
@@ -276,6 +278,13 @@ export const initialiseMenuCategoriesForSidebar = (
       key: "haiven",
       label: <Link href="/haiven">Haiven Coordinator</Link>,
       icon: <RiCompasses2Line style={{ fontSize: "large" }} />,
+    };
+  }
+  if (factory) {
+    categories.factory = {
+      key: "factory",
+      label: <Link href="/factory">Factory</Link>,
+      icon: <RiRobot2Line style={{ fontSize: "large" }} />,
     };
   }
   if (isThoughtworksInstance) {

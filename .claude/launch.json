@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "factory-demo-api",
+      "runtimeExecutable": "/Users/johnnym/ia/havre/app/.venv/bin/python",
+      "runtimeArgs": ["/private/tmp/claude-501/s/229499825815/scratchpad/demo.py"],
+      "port": 8080
+    },
+    {
+      "name": "factory-demo-ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/Users/johnnym/ia/havre/ui", "run", "dev"],
+      "port": 3000
+    }
+  ]
+}

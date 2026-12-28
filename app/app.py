@@ -14,6 +14,7 @@ from disclaimer_and_guidelines import DisclaimerAndGuidelinesService
 from auth.api_key_repository_factory import ApiKeyRepositoryFactory
 from auth.api_key_auth_service import ApiKeyAuthService
 from persistence.data_repository import DataRepository
+from factory.service import create_factory
 from orchestration.checkpointer import checkpoints_path, sqlite_checkpointer
 
 
@@ -93,6 +94,7 @@ class App:
                 definition_checkpointer=checkpointer if definition_on else None,
                 delivery_checkpointer=checkpointer if delivery_on else None,
                 orchestrator_checkpointer=checkpointer if orchestrator_on else None,
+                factory=create_factory(config_service),
             ),
         ).create()
 

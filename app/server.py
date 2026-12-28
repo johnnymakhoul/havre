@@ -1,5 +1,6 @@
 # © 2024 Thoughtworks, Inc. | Licensed under the Apache License, Version 2.0  | See LICENSE.md file for permissions.
 import json
+from contextlib import asynccontextmanager
 
 from fastapi.responses import FileResponse
 from fastapi.templating import Jinja2Templates
@@ -12,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import HTMLResponse, RedirectResponse
 from starlette.requests import Request
@@ -22,6 +24,7 @@ import hashlib
 import time
 import os
 from auth.api_key_auth_service import ApiKeyAuthService
+from auth.session_secret import load_session_secret
 
 
 class Server:
@@ -126,6 +129,7 @@ class Server:
                 "tasks",
                 "workflow",
                 "haiven",
+                "factory",
             ]
             paths = request.url.path.split("/")
             if (
@@ -238,7 +242,8 @@ class Server:
             return response
 
         # Session lifetime is managed by the check_session_expiry middleware
-        app.add_middleware(SessionMiddleware, secret_key="!secret", max_age=None)
+        data_dir = os.path.dirname(self.config_service.load_data_persistence_path())
+        app.add_middleware(SessionMiddleware, secret_key=load_session_secret(data_dir), max_age=None)
 
         oauth = OAuth()
 
@@ -299,9 +304,19 @@ class Server:
         self.serve_react_frontend(app)
         self.serve_static_from_knowledge_pack(app)
 
+    @asynccontextmanager
+    async def _lifespan(self, app):
+        """The Discord factory runs as long as the server does."""
+        factory = self.boba_api.factory if self.boba_api else None
+        if factory:
+            await run_in_threadpool(factory.start)
+        yield
+        if factory:
+            await run_in_threadpool(factory.stop)
+
     # FastAPI APP => for authentication and static file serving
     def create(self):
-        app = FastAPI()
+        app = FastAPI(lifespan=self._lifespan)
 
         self.user_endpoints(app)
         self.serve_static(app)

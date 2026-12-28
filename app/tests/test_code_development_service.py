@@ -108,7 +108,10 @@ def test_execute_task_with_github_pr_and_predecessor_branch(mock_sandbox_strateg
         "defaultBranch": "main",
     }
 
-    with patch("llms.code_development_service.GitHubService") as mock_gh_cls:
+    with (
+        patch("llms.code_development_service.GitHubService") as mock_gh_cls,
+        patch("llms.code_development_service.publish_branch") as publish,
+    ):
         gh_instance = mock_gh_cls.return_value
         mock_gh_cls.parse_repo_url.return_value = ("myorg", "myrepo")
         gh_instance.create_issue.return_value = {
@@ -139,6 +142,7 @@ def test_execute_task_with_github_pr_and_predecessor_branch(mock_sandbox_strateg
         assert res["issue_info"]["number"] == 10
         assert res["pr_info"]["number"] == 42
         assert "issue-10-wbs-" in res["feature_branch"]
+        assert publish.call_args.args[4] == res["feature_branch"]
         assert "[REDACTED_GITHUB_TOKEN]" not in "\n".join(logs)
         assert "ghp_secrettoken123" not in "\n".join(logs)
         assert any("Created GitHub Issue #10" in l for l in logs)
@@ -203,3 +207,30 @@ def test_execute_wave_concurrency(service, mock_sandbox_strategy):
     assert wave_res["wave"] == "Wave 1"
     assert wave_res["total_tasks"] == 2
     assert wave_res["successful_tasks"] == 2
+
+
+def test_the_prompt_for_other_work_keeps_the_requirements(service):
+    prompt = service.generate_wbs_prompt("", "T", assignment="Fix this bug.")
+    assert prompt.startswith("Fix this bug.\n\n### STRICT ENGINEERING") and "WBS" not in prompt
+
+
+@pytest.mark.parametrize(
+    "output, ran",
+    [("3 passed", True), ("Notice: No automated test runner detected, verifying", False), ("\nRan 0 tests in 0.0s", False), ("ℹ tests 0\n", False), ("# tests 10\n", True)],
+)
+def test_it_reports_whether_tests_ran(service, mock_sandbox_strategy, output, ran):
+    sandbox = mock_sandbox_strategy.create_sandbox.return_value
+    sandbox.run_command.return_value = MagicMock(exit_code=0, stdout=output, stderr="")
+    assert service.execute_task(wbs_code="1", title="T")["tests_ran"] is ran
+
+
+def test_a_plan_that_allows_only_an_hour_gets_an_hour():
+    from llms.sandbox.e2b_strategy import E2BSandboxStrategy
+
+    refused = Exception("400: Timeout cannot be greater than 1 hours")
+    with patch("e2b.Sandbox.create", side_effect=[refused, MagicMock(sandbox_id="s")]) as create:
+        assert E2BSandboxStrategy(api_key="k").create_sandbox(9000).sandbox_id == "s"
+    assert [call.kwargs["timeout"] for call in create.call_args_list] == [9000, 3600]
+    with patch("e2b.Sandbox.create", side_effect=Exception("401")) as create, pytest.raises(Exception, match="401"):
+        E2BSandboxStrategy(api_key="k").create_sandbox(9000)
+    assert create.call_count == 1

@@ -23,10 +23,11 @@ def env_cleanup():
 
 
 @pytest.fixture
-def minimal_server_app():
+def minimal_server_app(tmp_path):
     # Minimal mocks for dependencies
     chat_manager = MagicMock()
     config_service = MagicMock()
+    config_service.load_data_persistence_path.return_value = str(tmp_path / "data.json")
     api_key_auth_service = AsyncMock()
     # Configure the AsyncMock to return None for authenticate_with_api_key_for_mcp_only
     api_key_auth_service.authenticate_with_api_key_for_mcp_only.return_value = None

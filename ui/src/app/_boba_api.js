@@ -147,6 +147,18 @@ export const getRules = async (onSuccess) =>
     });
   });
 
+export const getFactory = async (onSuccess, onError) => {
+  try {
+    const response = await fetch("/api/factory", { credentials: "include" });
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    onSuccess(await response.json());
+  } catch (error) {
+    onError(error);
+  }
+};
+
 // API Key Management Functions
 export const getApiKeys = async (onSuccess, onError) => {
   const response = await fetch("/api/apikeys", {

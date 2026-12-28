@@ -20,6 +20,7 @@ const Sidebar = ({ prompts, featureToggleConfig }) => {
     "/creative-matrix": "creative-matrix",
     "/knowledge-chat": "knowledgeChat",
     "/tasks": "tasks",
+    "/factory": "factory",
     "/": "dashboard",
   };
   const router = useRouter();
@@ -51,7 +52,10 @@ const Sidebar = ({ prompts, featureToggleConfig }) => {
     const menuCategories = initialiseMenuCategoriesForSidebar(
       isThoughtworksInstance,
       activeProject?.sections,
-      { orchestrator: featureToggleConfig.AGENTS_ORCHESTRATOR === true },
+      {
+        orchestrator: featureToggleConfig.AGENTS_ORCHESTRATOR === true,
+        factory: featureToggleConfig.AGENTS_FACTORY === true,
+      },
     );
 
     prompts

@@ -54,6 +54,9 @@ db
 app/config.local.yaml
 tmp
 
+# Signs session cookies, generated on first start
+session_secret
+
 # API Keys (sensitive data)
 **/api_keys.json
 api_keys.json
@@ -81,3 +84,4 @@ poetry.toml
 */.mcp.json
 # Local runtime data (SQLite databases, chat and run checkpoints): never commit
 havre-data/
+app/data/

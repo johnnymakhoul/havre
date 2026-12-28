@@ -7,6 +7,7 @@ from api.api_multi_step import ApiMultiStep
 from api.api_scenarios import ApiScenarios
 from api.api_creative_matrix import ApiCreativeMatrix
 from api.api_company_research import ApiCompanyResearch
+from api.api_factory import ApiFactory
 from api.api_features import ApiFeatures
 from api.api_key_management import ApiKeyManagementAPI
 from api.api_rules import ApiRules
@@ -56,6 +57,7 @@ class BobaApi:
         definition_checkpointer=None,
         delivery_checkpointer=None,
         orchestrator_checkpointer=None,
+        factory=None,
     ):
         # Injected only when AGENTS_DEFINITION is on (app.py): enables the
         # server-run Project Definition workflow (/api/orchestrator/definition).
@@ -66,6 +68,9 @@ class BobaApi:
         # Injected only when AGENTS_ORCHESTRATOR is on (with a workflow toggle):
         # the Haiven coordinator chat (/api/orchestrator/chat).
         self.orchestrator_checkpointer = orchestrator_checkpointer
+        # Injected only when AGENTS_FACTORY is on, also if its settings are wrong:
+        # its page then says what is missing. The server starts and stops it.
+        self.factory = factory
         self.knowledge_manager = knowledge_manager
         self.chat_manager = chat_manager
         self.config_service = config_service
@@ -166,6 +171,8 @@ class BobaApi:
         if self.orchestrator_checkpointer is not None and (definition_api or delivery_api):
             self._add_coordinator(app, definition_api, delivery_api)
         self._recover_runs(definition_api, delivery_api)
+        if self.factory is not None:
+            ApiFactory(app, self.factory)
         # Only register API key management endpoints if API key auth is enabled
         if self.api_key_auth_service and self.config_service.is_api_key_auth_enabled():
             ApiKeyManagementAPI(app, self.api_key_auth_service, self.config_service)

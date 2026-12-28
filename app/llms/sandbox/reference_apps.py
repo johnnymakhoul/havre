@@ -16,6 +16,7 @@ import yaml
 
 from logger import HaivenLogger
 from llms.sandbox.base import SandboxInstance
+from llms.sandbox.git_access import ENSURE_GIT, git_with_token, token_env
 
 SEED = "seed"
 ANCHOR = "anchor"
@@ -33,11 +34,6 @@ TARGET_CONVENTION_FILES = ("AGENTS.md", "CONVENTIONS.md")
 
 _NODE_RUNTIMES = {"node", "nodejs", "javascript", "typescript", "react", "js", "ts"}
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
-_TOKEN_ENV = "HAVRE_REF_TOKEN"
-_CREDENTIAL_HELPER = (
-    "!f() { echo username=x-access-token; echo \"password=$" + _TOKEN_ENV + "\"; }; f"
-)
-_ENSURE_GIT = "git --version 2>/dev/null || (apt-get update && apt-get install -y git)"
 
 
 def normalize_runtime(runtime: Optional[str]) -> str:
@@ -266,9 +262,9 @@ class ReferenceInstaller:
                 if sha is None:
                     return None
                 if not keep_git:
-                    sandbox.run_command(
+                    self._must(
+                        sandbox,
                         f"rm -rf {shlex.quote(target_dir)}/.git && git -C {shlex.quote(target_dir)} init -q",
-                        timeout=30,
                     )
             elif ref_app.local_path:
                 if not self._upload(sandbox, ref_app.local_path, target_dir, safe_log):
@@ -284,7 +280,7 @@ class ReferenceInstaller:
                 + list(REFERENCE_CONVENTION_FILES),
             )
             if read_only:
-                sandbox.run_command(f"chmod -R a-w {shlex.quote(target_dir)}", timeout=30)
+                self._must(sandbox, f"chmod -R a-w {shlex.quote(target_dir)}")
             safe_log(
                 f"📐 Reference app '{ref_app.name}' ({ref_app.source}"
                 f"{', ' + sha[:12] if sha else ''}) placed at {target_dir}"
@@ -300,28 +296,26 @@ class ReferenceInstaller:
             safe_log(f"Notice: could not place reference app '{ref_app.name}': {ex}")
             return None
 
-    def _git(self, args: str) -> str:
-        return (
-            "git -c credential.helper= -c credential.helper="
-            + shlex.quote(_CREDENTIAL_HELPER)
-            + " "
-            + args
-        )
+    @staticmethod
+    def _must(sandbox: SandboxInstance, command: str) -> None:
+        result = sandbox.run_command(command, timeout=30)
+        if result.exit_code != 0:
+            raise RuntimeError((result.stderr or result.stdout or "command failed").strip())
 
     def _clone(
         self, sandbox: SandboxInstance, ref_app: ReferenceApp, target_dir: str, log
     ) -> Optional[str]:
-        envs = {_TOKEN_ENV: ref_app.token} if ref_app.token else None
+        envs = token_env(ref_app.token)
         target = shlex.quote(target_dir)
         url = shlex.quote(ref_app.repo_url)
         ref = ref_app.ref
         is_sha = bool(ref and _SHA_RE.match(ref.lower()))
 
-        sandbox.run_command(_ENSURE_GIT, timeout=90)
+        sandbox.run_command(ENSURE_GIT, timeout=90)
         sandbox.run_command(f"rm -rf {target}", timeout=30)
         branch = f"--branch {shlex.quote(ref)} " if ref and not is_sha else ""
         res = sandbox.run_command(
-            self._git(f"clone --depth 1 {branch}{url} {target}"), timeout=120, envs=envs
+            git_with_token(f"clone --depth 1 {branch}{url} {target}"), timeout=120, envs=envs
         )
         if res.exit_code != 0:
             log(
@@ -333,7 +327,7 @@ class ReferenceInstaller:
         if is_sha:
             fetch = sandbox.run_command(
                 f"cd {target} && "
-                + self._git(f"fetch -q --depth 1 origin {shlex.quote(ref)}")
+                + git_with_token(f"fetch -q --depth 1 origin {shlex.quote(ref)}")
                 + f" && git checkout -q {shlex.quote(ref)}",
                 timeout=120,
                 envs=envs,
@@ -341,7 +335,7 @@ class ReferenceInstaller:
             if fetch.exit_code != 0:
                 fetch = sandbox.run_command(
                     f"cd {target} && "
-                    + self._git("fetch -q --unshallow")
+                    + git_with_token("fetch -q --unshallow")
                     + f" && git checkout -q {shlex.quote(ref)}",
                     timeout=180,
                     envs=envs,

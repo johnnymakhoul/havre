@@ -37,6 +37,11 @@ RUN poetry config virtualenvs.create false \
 # Stage 2: Production environment
 FROM python:3.12-slim
 
+# The server pushes agents' work to GitHub itself
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
 # Create a non-root user
 RUN addgroup --system --gid 999 appgroup \
     && adduser --system --uid 999 --ingroup appgroup appuser

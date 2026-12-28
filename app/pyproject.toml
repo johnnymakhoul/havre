@@ -45,6 +45,8 @@ langgraph = "^1.2.22"
 langfuse = "^5.2.0"
 langgraph-checkpoint-sqlite = "^3.0.0"
 a2a-sdk = {version = "~1.4.1", extras = ["fastapi"]}
+discord-py = "^2.7.1"
+cryptography = "^45.0.5"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.1.1"

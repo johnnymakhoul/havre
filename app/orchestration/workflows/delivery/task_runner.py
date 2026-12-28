@@ -116,7 +116,7 @@ def outcome_of(result: dict) -> dict:
         "status": result.get("status") or ("success" if result.get("success") else "failed"),
         "pr_url": (result.get("pr_info") or {}).get("html_url"),
         "branch": result.get("feature_branch"),
-        "error": result.get("error"),
+        "error": result.get("error") or result.get("publish_error"),
     }
 
 
@@ -128,7 +128,7 @@ def outcome_of_record(record: dict) -> dict:
         "status": record.get("status") or "failed",
         "pr_url": record.get("pr_url"),
         "branch": record.get("feature_branch"),
-        "error": record.get("error"),
+        "error": record.get("error") or record.get("publish_error"),
     }
 
 

@@ -91,45 +91,44 @@ def test_find_pull_request_matches_the_exact_head():
 
 
 def execute(repository=None, **options):
-    """execute_task with a fake sandbox and GitHub; the commands run and the GitHub mock."""
+    """execute_task with a fake sandbox and GitHub; the server-side push and the GitHub mock."""
     strategy = MagicMock(provider_name="mock", **{"is_configured.return_value": True})
     sandbox = strategy.create_sandbox.return_value
     sandbox.sandbox_id = "sb-1"
-    commands = []
-
-    def fake_run(cmd, *args, **kwargs):
-        commands.append(cmd)
-        return MagicMock(exit_code=0, stdout="", stderr="")
-
-    sandbox.run_command.side_effect = fake_run
+    sandbox.run_command.return_value = MagicMock(exit_code=0, stdout="", stderr="")
     service = CodeDevelopmentService(gemini_api_key="key", sandbox_strategy=strategy, data_repository=repository)
-    with patch("llms.code_development_service.GitHubService") as github:
+    with (
+        patch("llms.code_development_service.GitHubService") as github,
+        patch("llms.code_development_service.publish_branch") as publish,
+    ):
         github.parse_repo_url.return_value = ("org", "repo")
         github.return_value.create_issue.return_value = {"number": 1, "html_url": "issue-1"}
         github.return_value.create_draft_pr.return_value = {"number": 2, "html_url": "pr-2"}
         result = service.execute_task(
             wbs_code="1.2", title="API", task_id="t-1", project_id="p1", github_config=GITHUB, **options
         )
-    return result, commands, github
+    assert not any("git push" in call.args[0] for call in sandbox.run_command.call_args_list)
+    return result, publish, github
 
 
 def test_default_callers_get_a_timestamped_branch_and_a_new_issue():
-    result, commands, github = execute()
+    result, publish, github = execute()
     assert github.return_value.create_issue.call_count == 1
     assert result["feature_branch"].startswith("haiven/issue-1-wbs-1-2-api-")
-    assert any("git push -u origin" in cmd for cmd in commands)
-    assert not any("--force" in cmd for cmd in commands)
+    assert publish.call_args.args[4] == result["feature_branch"]
+    assert publish.call_args.kwargs["force"] is False
 
 
 def test_an_attempt_uses_its_branch_reuses_its_issue_and_records_its_key(repository):
     repository.save_tasks(project_id="p1", tasks=[{"id": "t-1", "wbsCode": "1.2", "title": "API"}])
     issue = {"number": 9, "html_url": "issue-9"}
-    result, commands, github = execute(
+    result, publish, github = execute(
         repository, branch_name="haiven/wbs-1-2-api-abc", attempt_key="r:t-1:1", existing_issue=issue
     )
     github.return_value.create_issue.assert_not_called()
     assert result["feature_branch"] == "haiven/wbs-1-2-api-abc" and result["issue_info"] == issue
-    assert any("git push --force -u origin haiven/wbs-1-2-api-abc" in cmd for cmd in commands)
+    assert publish.call_args.args[4] == "haiven/wbs-1-2-api-abc"
+    assert publish.call_args.kwargs["force"] is True
     assert "Closes #9" in github.return_value.create_draft_pr.call_args.kwargs["body"]
     [stored] = repository.get_tasks(project_id="p1")
     assert stored["execution"]["attempt_key"] == "r:t-1:1"
