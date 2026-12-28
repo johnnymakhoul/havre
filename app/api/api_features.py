@@ -9,6 +9,7 @@ from config_service import (
     recover_on_start_enabled,
     reference_apps_enabled,
 )
+from factory.settings import factory_enabled
 
 
 class ApiFeatures:
@@ -34,6 +35,8 @@ class ApiFeatures:
                 "AGENTS_ORCHESTRATOR": agents_orchestrator_enabled(),
                 "AGENTS_A2A_INTERNAL": agents_a2a_internal_enabled(),
                 "AGENTS_RECOVER_ON_START": recover_on_start_enabled(),
+                # On even when misconfigured: the Factory page then says what is missing.
+                "AGENTS_FACTORY": factory_enabled(),
                 "REFERENCE_APPS_ENABLED": reference_apps_enabled(),
             }
 

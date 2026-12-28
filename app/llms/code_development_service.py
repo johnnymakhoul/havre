@@ -9,12 +9,21 @@ import shlex
 import threading
 import time
 import zipfile
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 from logger import HaivenLogger
 
 from llms.github_service import GitHubService
 from llms.sandbox.base import SandboxStrategy
 from llms.sandbox.factory import SandboxStrategyFactory
+from llms.sandbox.git_access import (
+    clone,
+    commit_all,
+    github_url,
+    head_sha,
+    publish_branch,
+    redact,
+)
 from llms.sandbox.reference_apps import (
     ANCHOR,
     APP_DIR,
@@ -70,6 +79,21 @@ def format_pi_output(raw_text: str) -> str:
                 pass
         out.append(line)
     return "".join(out)
+
+
+# What the test commands print when they found nothing to run.
+NO_TESTS_NOTICE = "Notice: No automated test runner detected"
+_NO_TESTS = re.compile(rf"{NO_TESTS_NOTICE}|^Ran 0 tests|^\S tests 0$", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class TaskTexts:
+    """Wording for work that is not a WBS task."""
+
+    assignment: str  # the prompt up to the engineering requirements
+    commit_message: str
+    pr_title: str
+    pr_body: str  # the test result and the issue reference are added
 
 
 class CodeDevelopmentService:
@@ -140,6 +164,7 @@ class CodeDevelopmentService:
         dependencies: Optional[List[str]] = None,
         reference: Optional[InstalledReference] = None,
         target_conventions: Optional[str] = None,
+        assignment: Optional[str] = None,
     ) -> str:
         """Construct a structured, high-context prompt for the in-sandbox Pi coding agent
 
@@ -148,6 +173,7 @@ class CodeDevelopmentService:
         deps_text = ", ".join(dependencies) if dependencies else "None (Foundation item)"
 
         return (
+            f"{assignment}\n\n" if assignment else
             f"You are a Senior Software Engineer executing an atomic Work Breakdown Structure (WBS) task in the codebase.\n\n"
             f"### WBS WORK PACKAGE SPECIFICATION\n"
             f"- **WBS Code**: {wbs_code or 'N/A'}\n"
@@ -158,6 +184,7 @@ class CodeDevelopmentService:
             f"- **Target Runtime / Ecosystem**: {runtime}\n\n"
             f"### SCOPE OF WORK & DEFINITION OF DONE\n"
             f"{summary or 'Implement the described component and verify with unit tests.'}\n\n"
+        ) + (
             f"### STRICT ENGINEERING & DoD REQUIREMENTS\n"
             f"1. **Single PR Scope**: Implement ONLY the functional files and tests specified in this work package. Do not modify unrelated modules.\n"
             f"2. **Target Working Directory**: Work directly within `/home/user/app` where the codebase is located.\n"
@@ -222,6 +249,9 @@ class CodeDevelopmentService:
         attempt_key: Optional[str] = None,
         existing_issue: Optional[Dict[str, Any]] = None,
         on_issue: Optional[Callable[[Dict[str, Any]], None]] = None,
+        token_source: Optional[Callable[[], str]] = None,
+        texts: Optional[TaskTexts] = None,
+        test_timeout_seconds: int = 120,
     ) -> Dict[str, Any]:
         """Execute a single WBS task inside a sandbox microVM, run tests, and open a Pull Request.
 
@@ -233,7 +263,10 @@ class CodeDevelopmentService:
         side effects: branch_name is used instead of a timestamped name (and
         force-pushed: only this attempt writes to it), existing_issue is reused
         instead of creating an issue, on_issue is told about a created issue,
-        and attempt_key is recorded with the outcome."""
+        and attempt_key is recorded with the outcome.
+
+        token_source gives a GitHub token where the configuration has none. It is
+        asked again before publishing, because the first may have expired by then."""
         deps = dependencies or []
         provider = self.get_sandbox_provider()
         gemini_key = self.get_gemini_api_key()
@@ -261,17 +294,21 @@ class CodeDevelopmentService:
         resolved_gh = self.resolve_github_config(project_id, github_config)
         gh_repo_url = resolved_gh.get("repoUrl") if resolved_gh else None
         gh_token = resolved_gh.get("token") if resolved_gh else None
+        if token_source and gh_repo_url:
+            gh_token = token_source()
+        secrets = [gh_token]
+
+        def without_secrets(text) -> str:
+            for secret in secrets:
+                text = redact(text, secret)
+            return str(text)
 
         sandbox = self.sandbox_strategy.create_sandbox(timeout_seconds=timeout_seconds)
         sandbox_id = sandbox.sandbox_id
         all_logs: List[str] = []
 
         def log(msg: str):
-            sanitized = (
-                msg.replace(gh_token, "[REDACTED_GITHUB_TOKEN]")
-                if gh_token and gh_token in msg
-                else msg
-            )
+            sanitized = without_secrets(msg)
             all_logs.append(sanitized)
             if on_log:
                 try:
@@ -289,6 +326,7 @@ class CodeDevelopmentService:
 
         feature_branch = None
         base_branch = "main"
+        base_sha = None
         installed_reference: Optional[InstalledReference] = None
 
         try:
@@ -338,26 +376,15 @@ class CodeDevelopmentService:
 
             if gh_repo_url and gh_token:
                 gh_owner, gh_repo = GitHubService.parse_repo_url(gh_repo_url)
-                default_branch = resolved_gh.get("defaultBranch", "main")
+                default_branch = resolved_gh.get("defaultBranch") or "main"
                 base_branch = default_branch
 
                 log(f"Cloning GitHub repository {gh_owner}/{gh_repo}...")
-                sandbox.run_command(
-                    "git --version 2>/dev/null || (apt-get update && apt-get install -y git)",
-                    timeout=90,
-                )
+                clone(sandbox, github_url(gh_owner, gh_repo), gh_token, APP_DIR)
                 sandbox.run_command(
                     'git config --global user.name "Haiven Agent" && git config --global user.email "agent@haiven.local"',
                     timeout=30,
                 )
-                sandbox.run_command("rm -rf /home/user/app", timeout=30)
-
-                clone_cmd = (
-                    f"git clone https://x-access-token:{gh_token}@github.com/{gh_owner}/{gh_repo}.git /home/user/app"
-                )
-                clone_res = sandbox.run_command(clone_cmd, timeout=120)
-                if clone_res.exit_code != 0:
-                    log(f"Git clone error: {clone_res.stderr.strip()}")
 
                 # Check predecessor branches if this task has dependencies
                 predecessor_branch_found = None
@@ -395,7 +422,7 @@ class CodeDevelopmentService:
 
                 if predecessor_branch_found:
                     log(f"Branching off predecessor '{predecessor_branch_found}' -> {feature_branch}")
-                    sandbox.run_command(
+                    checkout = sandbox.run_command(
                         f"cd /home/user/app && git checkout {predecessor_branch_found} && git checkout -b {feature_branch}",
                         timeout=45,
                     )
@@ -406,10 +433,16 @@ class CodeDevelopmentService:
                         f"cd /home/user/app && git checkout {shlex.quote(default_branch)} 2>/dev/null || true",
                         timeout=30,
                     )
-                    sandbox.run_command(
+                    checkout = sandbox.run_command(
                         f"cd /home/user/app && git checkout -b {feature_branch}",
                         timeout=30,
                     )
+                if checkout.exit_code != 0:
+                    raise RuntimeError(
+                        f"Could not create branch {feature_branch}: {checkout.stderr or checkout.stdout}"
+                    )
+                # Before the agent runs: what its work is checked against when pushed.
+                base_sha = head_sha(sandbox, APP_DIR)
 
             # Anchor to a project reference app of the target's language
             target_conventions = None
@@ -473,6 +506,7 @@ class CodeDevelopmentService:
                 dependencies=deps,
                 reference=installed_reference,
                 target_conventions=target_conventions,
+                assignment=texts.assignment if texts else None,
             )
             sandbox.write_file("/home/user/pi_prompt.txt", prompt_content)
 
@@ -494,6 +528,11 @@ class CodeDevelopmentService:
                 on_stderr=lambda text: log(text),
             )
 
+            if agent_res.exit_code != 0:
+                raise RuntimeError(
+                    f"Pi execution failed (exit code {agent_res.exit_code}): {agent_res.stderr or agent_res.stdout}"
+                )
+
             # 4. Strict Definition of Done (DoD) & Automated Test Verification Loop
             log("🔍 Verifying Definition of Done (DoD) via automated test execution...")
             test_cmd = test_command
@@ -503,12 +542,12 @@ class CodeDevelopmentService:
                     "if [ -f package.json ] && grep -q '\"test\"' package.json; then npm test; "
                     "elif [ -f pytest.ini ] || [ -d tests ] || [ -f test_*.py ]; then pytest || python3 -m unittest; "
                     "elif [ -f index.test.js ]; then node --test index.test.js; "
-                    "else echo 'Notice: No automated test runner detected, verifying git status'; git status --porcelain; fi"
+                    f"else echo '{NO_TESTS_NOTICE}, verifying git status'; git status --porcelain; fi"
                 )
 
             test_res = sandbox.run_command(
                 test_cmd,
-                timeout=120,
+                timeout=test_timeout_seconds,
                 on_stdout=lambda text: log(text),
                 on_stderr=lambda text: log(text),
             )
@@ -532,22 +571,25 @@ class CodeDevelopmentService:
                     "--mode json -p --continue "
                     + shlex.quote(err_feedback)
                 )
-                sandbox.run_command(
+                retry_res = sandbox.run_command(
                     retry_cmd,
                     envs={"GEMINI_API_KEY": gemini_key},
                     timeout=agent_timeout_seconds,
                     on_stdout=lambda text: log(format_pi_output(text)),
                     on_stderr=lambda text: log(text),
                 )
+                if retry_res.exit_code != 0:
+                    log(f"Notice: the retry's coding agent stopped with exit code {retry_res.exit_code}")
 
                 test_res = sandbox.run_command(
                     test_cmd,
-                    timeout=120,
+                    timeout=test_timeout_seconds,
                     on_stdout=lambda text: log(text),
                     on_stderr=lambda text: log(text),
                 )
 
             tests_passed = (test_res.exit_code == 0)
+            tests_ran = not _NO_TESTS.search(f"{test_res.stdout}\n{test_res.stderr}")
             if not tests_passed:
                 log(f"❌ Automated test verification failed after {retry_count} retries.")
             else:
@@ -555,51 +597,61 @@ class CodeDevelopmentService:
 
             # 5. Git Commit & Pull Request Creation
             github_pr_info = None
+            publish_error = None
             if gh_repo_url and gh_token and feature_branch and tests_passed:
                 try:
                     log(f"Committing changes to {feature_branch}...")
-                    commit_msg = f"feat(wbs): {wbs_code or 'task'} - {title}"
-                    sandbox.run_command(
-                        f"cd /home/user/app && git add -A && git commit -m {shlex.quote(commit_msg)}",
-                        timeout=60,
-                    )
+                    commit_msg = texts.commit_message if texts else f"feat(wbs): {wbs_code or 'task'} - {title}"
+                    commit_all(sandbox, APP_DIR, commit_msg)
+                    if token_source:
+                        gh_token = token_source()
+                        secrets.append(gh_token)
                     log(f"Pushing {feature_branch} to GitHub...")
-                    force = " --force" if branch_name else ""
-                    push_res = sandbox.run_command(
-                        f"cd /home/user/app && git push{force} -u origin {feature_branch}",
-                        timeout=90,
+                    publish_branch(
+                        sandbox,
+                        APP_DIR,
+                        github_url(gh_owner, gh_repo),
+                        gh_token,
+                        feature_branch,
+                        base_sha,
+                        default_branch,
+                        # A fixed branch name is one attempt's own: a rerun replaces it.
+                        force=bool(branch_name),
                     )
-                    if push_res.exit_code == 0:
-                        log(f"Pushed branch {feature_branch} successfully. Opening Pull Request...")
-                        pr_body = (
-                            f"## WBS Task Implementation Baseline\n\n"
-                            f"**WBS Code**: `{wbs_code}`\n"
-                            f"**Task Title**: {title}\n"
-                            f"**PBS Reference**: {pbs_ref}\n"
-                            f"**PDP Stage**: {pdp_ref}\n\n"
-                            f"### Scope & Verification Criteria\n"
-                            f"{summary}\n\n"
-                            f"### Verification Status\n"
-                            f"- Automated Tests: Passed (Exit Code 0)\n"
-                            f"- Implemented by Havre AI Agent."
+                    log(f"Pushed branch {feature_branch} successfully. Opening Pull Request...")
+                    pr_body = (
+                        f"## WBS Task Implementation Baseline\n\n"
+                        f"**WBS Code**: `{wbs_code}`\n"
+                        f"**Task Title**: {title}\n"
+                        f"**PBS Reference**: {pbs_ref}\n"
+                        f"**PDP Stage**: {pdp_ref}\n\n"
+                        f"### Scope & Verification Criteria\n"
+                        f"{summary}\n\n"
+                        f"### Verification Status\n"
+                        f"- Automated Tests: Passed (Exit Code 0)\n"
+                        f"- Implemented by Havre AI Agent."
+                    )
+                    if texts:
+                        outcome = "Automated tests passed." if tests_ran else (
+                            "**Nothing was tested:** the project has no automated tests that could be run."
                         )
-                        if github_issue_info and github_issue_info.get("number"):
-                            pr_body += f"\n\nCloses #{github_issue_info['number']}"
+                        pr_body = f"{texts.pr_body}\n\n### Verification\n{outcome}"
+                    if github_issue_info and github_issue_info.get("number"):
+                        pr_body += f"\n\nCloses #{github_issue_info['number']}"
 
-                        gh_client = GitHubService()
-                        github_pr_info = gh_client.create_draft_pr(
-                            repo_url=gh_repo_url,
-                            token=gh_token,
-                            head_branch=feature_branch,
-                            base_branch=base_branch,
-                            title=f"feat(WBS {wbs_code or 'Task'}): {title}",
-                            body=pr_body,
-                            draft=True,
-                        )
-                        log(f"🎉 Pull Request created: {github_pr_info.get('html_url')}")
-                    else:
-                        log(f"Push error: {push_res.stderr.strip()}")
+                    gh_client = GitHubService()
+                    github_pr_info = gh_client.create_draft_pr(
+                        repo_url=gh_repo_url,
+                        token=gh_token,
+                        head_branch=feature_branch,
+                        base_branch=base_branch,
+                        title=texts.pr_title if texts else f"feat(WBS {wbs_code or 'Task'}): {title}",
+                        body=pr_body,
+                        draft=True,
+                    )
+                    log(f"🎉 Pull Request created: {github_pr_info.get('html_url')}")
                 except Exception as pr_err:
+                    publish_error = without_secrets(pr_err)
                     log(f"Warning: Pull Request creation encountered an issue: {pr_err}")
 
             # 6. Persist execution record to project data repository
@@ -614,6 +666,7 @@ class CodeDevelopmentService:
                 "pr_url": github_pr_info.get("html_url") if github_pr_info else None,
                 "pr_number": github_pr_info.get("number") if github_pr_info else None,
                 "tests_passed": tests_passed,
+                "publish_error": publish_error,
                 "sandbox_id": sandbox_id,
                 "updated_at": int(time.time() * 1000),
                 **provenance(installed_reference, NONE),
@@ -640,19 +693,22 @@ class CodeDevelopmentService:
                 "feature_branch": feature_branch,
                 "issue_info": github_issue_info,
                 "pr_info": github_pr_info,
+                "publish_error": publish_error,
                 "tests_passed": tests_passed,
+                "tests_ran": tests_ran,
                 "logs": "\n".join(all_logs),
                 **provenance(installed_reference, NONE),
             }
 
         except Exception as e:
-            err_msg = f"Task execution failed: {str(e)}"
+            reason = without_secrets(e)
+            err_msg = f"Task execution failed: {reason}"
             HaivenLogger.get().error(err_msg)
             log(f"\n[FATAL ERROR]: {err_msg}\n")
             return {
                 "success": False,
                 "status": "failed",
-                "error": str(e),
+                "error": reason,
                 "wbs_code": wbs_code,
                 "title": title,
                 "logs": "\n".join(all_logs),
@@ -712,7 +768,7 @@ class CodeDevelopmentService:
                 resolved_gh["repoUrl"], resolved_gh["token"], head_branch
             )
         except Exception as error:
-            HaivenLogger.get().warning(f"Could not look up a pull request for {head_branch}: {error}")
+            HaivenLogger.get().warning(f"Could not look up a pull request for {head_branch}: {redact(error, resolved_gh['token'])}")
             return None
 
     def _update_task_locked(
@@ -784,6 +840,16 @@ class CodeDevelopmentService:
             "sandbox_id": sandbox_id,
             "logs": "\n".join(all_logs),
         }
+
+    def close_sandboxes(self) -> None:
+        """End every sandbox this service started; they stay open for
+        send_instruction otherwise."""
+        for sandbox_id in list(self.active_sandboxes):
+            entry = self.active_sandboxes.pop(sandbox_id, None)
+            try:
+                entry and entry["sandbox"].kill()
+            except Exception as error:
+                HaivenLogger.get().warning(f"Could not close sandbox {sandbox_id} ({type(error).__name__})")
 
     def execute_wave(
         self,

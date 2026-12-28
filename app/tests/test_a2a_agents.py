@@ -251,7 +251,7 @@ def test_research_with_the_mock_model(repository):  # noqa: F811
     assert report["state"] == "completed" and report["result"]
 
 
-def test_mounted_agents_need_a_signed_in_user(repository, monkeypatch):  # noqa: F811
+def test_mounted_agents_need_a_signed_in_user(repository, monkeypatch, tmp_path):  # noqa: F811
     from unittest.mock import MagicMock
 
     from server import Server
@@ -259,6 +259,7 @@ def test_mounted_agents_need_a_signed_in_user(repository, monkeypatch):  # noqa:
     monkeypatch.delenv("AUTH_SWITCHED_OFF", raising=False)
     config_service = MagicMock()
     config_service.is_api_key_auth_enabled.return_value = False
+    config_service.load_data_persistence_path.return_value = str(tmp_path / "data.json")
     server = Server(MagicMock(), config_service, None, MagicMock())
     app = FastAPI()
     server.user_endpoints(app)

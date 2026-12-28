@@ -196,6 +196,10 @@ For end-to-end testing with Playwright (setup, environments, run modes, and repo
 
 Refer to: tests/README.md
 
+### Optional: turn Discord conversations into issues and pull requests
+
+Havre can watch a Discord channel, create GitHub issues from bugs and feature requests, and build approved issues as draft pull requests. See [Setting up the Discord factory](docs/discord_factory.md).
+
 ### 4. Deploy your own instance
 
 #### Set up OAuth integration

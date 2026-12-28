@@ -12,6 +12,15 @@ from logger import HaivenLogger
 from llms.github_service import GitHubService
 from llms.sandbox.base import SandboxStrategy
 from llms.sandbox.factory import SandboxStrategyFactory
+from llms.sandbox.git_access import (
+    GitAccessError,
+    clone,
+    commit_all,
+    github_url,
+    head_sha,
+    publish_branch,
+    redact,
+)
 from llms.sandbox.reference_apps import (
     ANCHOR,
     APP_DIR,
@@ -318,14 +327,11 @@ class PocSandboxService:
         gh_repo_url = gh_conf.get("repoUrl")
         gh_token = gh_conf.get("token")
         feature_branch = None
+        base_sha = None
         installed_reference = None
 
         def log(msg: str):
-            sanitized = (
-                msg.replace(gh_token, "[REDACTED_GITHUB_TOKEN]")
-                if gh_token and gh_token in msg
-                else msg
-            )
+            sanitized = redact(msg, gh_token)
             all_logs.append(sanitized)
             if on_log:
                 try:
@@ -340,42 +346,31 @@ class PocSandboxService:
 
             # Clone linked GitHub repository if configured
             if gh_repo_url and gh_token:
+                gh_owner, gh_repo = GitHubService.parse_repo_url(gh_repo_url)
+                repo_url = github_url(gh_owner, gh_repo)
+                default_branch = gh_conf.get("defaultBranch") or "main"
+                log(f"Cloning GitHub repo {gh_owner}/{gh_repo} (branch: {default_branch})...")
                 try:
-                    gh_owner, gh_repo = GitHubService.parse_repo_url(gh_repo_url)
-                    default_branch = gh_conf.get("defaultBranch", "main")
-                    log(f"Cloning GitHub repo {gh_owner}/{gh_repo} (branch: {default_branch})...")
-                    sandbox.run_command("git --version 2>/dev/null || (apt-get update && apt-get install -y git)", timeout=90)
-                    sandbox.run_command(
-                        'git config --global user.name "Havre Agent" && git config --global user.email "agent@havre.local"',
-                        timeout=30,
-                    )
-                    sandbox.run_command("rm -rf /home/user/app", timeout=30)
-                    clone_cmd = (
-                        f"git clone --branch {shlex.quote(default_branch)} --depth 1 "
-                        f"https://x-access-token:{gh_token}@github.com/{gh_owner}/{gh_repo}.git /home/user/app"
-                    )
-                    clone_res = sandbox.run_command(clone_cmd, timeout=120)
-                    if clone_res.exit_code != 0:
-                        log(f"Notice: Branch clone failed ({clone_res.stderr.strip()}), falling back to default clone...")
-                        sandbox.run_command("rm -rf /home/user/app", timeout=30)
-                        fallback_cmd = (
-                            f"git clone --depth 1 "
-                            f"https://x-access-token:{gh_token}@github.com/{gh_owner}/{gh_repo}.git /home/user/app"
-                        )
-                        fallback_res = sandbox.run_command(fallback_cmd, timeout=120)
-                        if fallback_res.exit_code != 0:
-                            log(f"Error cloning repository: {fallback_res.stderr.strip()}")
+                    clone(sandbox, repo_url, gh_token, APP_DIR, branch=default_branch, depth=1)
+                except GitAccessError as branch_err:
+                    log(f"Notice: Branch clone failed ({branch_err}), falling back to default clone...")
+                    clone(sandbox, repo_url, gh_token, APP_DIR, depth=1)
+                sandbox.run_command(
+                    'git config --global user.name "Havre Agent" && git config --global user.email "agent@havre.local"',
+                    timeout=30,
+                )
 
-                    clean_slug = re.sub(r"[^a-zA-Z0-9_-]", "-", adr_title.lower()).strip("-")[:25]
-                    ts = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
-                    feature_branch = f"haiven/spike-{clean_slug}-{ts}"
-                    chk_res = sandbox.run_command(f"cd /home/user/app && git checkout -b {feature_branch}", timeout=30)
-                    if chk_res.exit_code == 0:
-                        log(f"Created dedicated feature branch: {feature_branch}")
-                    else:
-                        log(f"Branch checkout notice: {chk_res.stderr.strip()}")
-                except Exception as gh_err:
-                    log(f"Warning: Failed to clone GitHub repository: {gh_err}")
+                clean_slug = re.sub(r"[^a-zA-Z0-9_-]", "-", adr_title.lower()).strip("-")[:25]
+                ts = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+                feature_branch = f"haiven/spike-{clean_slug}-{ts}"
+                chk_res = sandbox.run_command(f"cd /home/user/app && git checkout -b {feature_branch}", timeout=30)
+                if chk_res.exit_code != 0:
+                    raise RuntimeError(
+                        f"Could not create branch {feature_branch}: {chk_res.stderr or chk_res.stdout}"
+                    )
+                log(f"Created dedicated feature branch: {feature_branch}")
+                # Before the agent runs: what its work is checked against when pushed.
+                base_sha = head_sha(sandbox, APP_DIR)
 
             for notice in reference_notices or []:
                 log(notice)
@@ -444,7 +439,9 @@ class PocSandboxService:
                 on_stderr=lambda text: log(text),
             )
             if setup_cmd.exit_code != 0:
-                log(f"Notice during environment setup: {setup_cmd.stderr}")
+                raise RuntimeError(
+                    f"Agent environment configuration failed: {setup_cmd.stderr or setup_cmd.stdout}"
+                )
 
             # 2. Run Pi non-interactively with Google Gemini
             model_name = os.environ.get("ENABLED_CHAT_MODEL") or "gemini-3.8-flash"
@@ -546,42 +543,36 @@ class PocSandboxService:
                 )
 
             github_pr_info = None
+            publish_error = None
             if gh_repo_url and gh_token and feature_branch:
                 try:
                     log(f"Committing changes to {feature_branch}...")
-                    sandbox.run_command(
-                        f'cd /home/user/app && git add -A && git commit -m "feat: implement ADR spike for {shlex.quote(adr_title)}"',
-                        timeout=60,
-                    )
+                    commit_all(sandbox, APP_DIR, f"feat: implement ADR spike for {adr_title}")
                     log(f"Pushing {feature_branch} to GitHub...")
-                    push_res = sandbox.run_command(
-                        f"cd /home/user/app && git push -u origin {feature_branch}",
-                        timeout=90,
+                    publish_branch(
+                        sandbox, APP_DIR, repo_url, gh_token, feature_branch, base_sha, default_branch
                     )
-                    if push_res.exit_code == 0:
-                        log(f"Pushed branch {feature_branch} to GitHub.")
-                        default_branch = gh_conf.get("defaultBranch", "main")
-                        draft_enabled = gh_conf.get("draftPr", True)
-                        gh_svc = GitHubService()
-                        github_pr_info = gh_svc.create_draft_pr(
-                            repo_url=gh_repo_url,
-                            token=gh_token,
-                            head_branch=feature_branch,
-                            base_branch=default_branch,
-                            title=f"Spike: {adr_title}",
-                            body=(
-                                f"### Automated Spike Implementation: {adr_title}\n\n"
-                                f"Generated by **Havre Agent** (`agent@havre.local`).\n\n"
-                                f"- **Target Runtime:** {runtime}\n"
-                                f"- **Build / Test Verification:** Passed\n"
-                                f"- **Sandbox Provider:** {provider}\n"
-                            ),
-                            draft=draft_enabled,
-                        )
-                        log(f"Opened GitHub Draft PR: {github_pr_info.get('html_url')}")
-                    else:
-                        log(f"Notice: git push returned exit code {push_res.exit_code}: {push_res.stderr}")
+                    log(f"Pushed branch {feature_branch} to GitHub.")
+                    draft_enabled = gh_conf.get("draftPr", True)
+                    gh_svc = GitHubService()
+                    github_pr_info = gh_svc.create_draft_pr(
+                        repo_url=gh_repo_url,
+                        token=gh_token,
+                        head_branch=feature_branch,
+                        base_branch=default_branch,
+                        title=f"Spike: {adr_title}",
+                        body=(
+                            f"### Automated Spike Implementation: {adr_title}\n\n"
+                            f"Generated by **Havre Agent** (`agent@havre.local`).\n\n"
+                            f"- **Target Runtime:** {runtime}\n"
+                            f"- **Build / Test Verification:** Passed\n"
+                            f"- **Sandbox Provider:** {provider}\n"
+                        ),
+                        draft=draft_enabled,
+                    )
+                    log(f"Opened GitHub Draft PR: {github_pr_info.get('html_url')}")
                 except Exception as pr_err:
+                    publish_error = redact(pr_err, gh_token)
                     log(f"Notice during GitHub commit/PR creation: {pr_err}")
 
             is_successful = True
@@ -602,6 +593,7 @@ class PocSandboxService:
                 "execution_mode": f"{provider}_cloud",
                 "summary": f"PoC built and deployed successfully with Pi! Live preview available at {public_url}",
                 "github_pr": github_pr_info,
+                "publish_error": publish_error,
                 **provenance(installed_reference, STATIC if mode == SEED else NONE),
             }
 
@@ -634,8 +626,9 @@ class PocSandboxService:
             return result_payload
 
         except Exception as exc:
-            all_logs.append(f"Error during sandbox execution: {str(exc)}")
-            HaivenLogger.get().error(f"Error during sandbox execution: {exc}")
+            reason = redact(exc, gh_token)
+            all_logs.append(f"Error during sandbox execution: {reason}")
+            HaivenLogger.get().error(f"Error during sandbox execution: {reason}")
             if not is_successful:
                 try:
                     sandbox.kill()
@@ -644,13 +637,13 @@ class PocSandboxService:
             return {
                 "success": False,
                 "sandbox_id": sandbox_id,
-                "error": str(exc),
+                "error": reason,
                 "logs": "\n".join(all_logs),
                 "files": list(files.keys()),
                 "archive_base64": self.create_zip_archive(files),
                 "runtime": runtime,
                 "execution_mode": f"{provider}_error",
-                "summary": f"PoC execution failed: {str(exc)}",
+                "summary": f"PoC execution failed: {reason}",
                 **provenance(installed_reference, STATIC if mode == SEED else NONE),
             }
 

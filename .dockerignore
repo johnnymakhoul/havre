@@ -13,6 +13,7 @@ Dockerfile
 **.ruff_cache
 **.precommit*
 **.env
+**/session_secret
 **out
 **tests
 **venv
@@ -25,4 +26,5 @@ docs
 
 # Mounted into the container at run time, not copied into the image
 havre-data
+app/data
 havre-knowledge-pack

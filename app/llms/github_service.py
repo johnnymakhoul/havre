@@ -4,8 +4,18 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from logger import HaivenLogger
+
+ISSUES_PER_PAGE = 100
+
+
+class GitHubApiError(ValueError):
+    """GitHub answered with an error, or (status None) could not be reached."""
+
+    def __init__(self, message: str, status: Optional[int] = None):
+        super().__init__(message)
+        self.status = status
 
 
 class GitHubService:
@@ -81,10 +91,10 @@ class GitHubService:
             except Exception:
                 pass
             HaivenLogger.get().error(f"GitHub API HTTP error: {error_msg}")
-            raise ValueError(error_msg) from e
+            raise GitHubApiError(error_msg, e.code) from e
         except Exception as e:
             HaivenLogger.get().error(f"GitHub API connection error: {str(e)}")
-            raise ValueError(f"Could not connect to GitHub API: {str(e)}") from e
+            raise GitHubApiError(f"Could not connect to GitHub API: {str(e)}") from e
 
     def verify_connection(self, repo_url: str, token: str) -> Dict[str, Any]:
         """Verify token and repository access.
@@ -130,9 +140,8 @@ class GitHubService:
         if labels:
             payload["labels"] = labels
 
-        HaivenLogger.get().info(
-            f"Creating GitHub Issue on {owner}/{repo}: {title}"
-        )
+        # Not the title: it can come from a private chat.
+        HaivenLogger.get().info(f"Creating GitHub Issue on {owner}/{repo}")
         issue_data = self._make_request(
             f"/repos/{owner}/{repo}/issues",
             token=token,
@@ -146,6 +155,72 @@ class GitHubService:
             "html_url": issue_data.get("html_url"),
             "title": issue_data.get("title"),
             "state": issue_data.get("state"),
+        }
+
+    def get_issue(self, repo_url: str, token: str, number: int) -> Dict[str, Any]:
+        """One issue as it is on GitHub now."""
+        owner, repo = self.parse_repo_url(repo_url)
+        issue = self._make_request(f"/repos/{owner}/{repo}/issues/{int(number)}", token=token)
+        if "pull_request" in issue:
+            raise ValueError(f"#{number} in {owner}/{repo} is a pull request, not an issue")
+        return self._issue(issue)
+
+    def list_issues(
+        self,
+        repo_url: str,
+        token: str,
+        state: str = "open",
+        sort: str = "created",
+        since: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        """Issues without pull requests, newest first by sort (created or updated);
+        since (ISO 8601, UTC) keeps those updated after it. Reads every page unless
+        limit is reached; a page that fails raises, so a list is never cut short."""
+        owner, repo = self.parse_repo_url(repo_url)
+        query = {"state": state, "sort": sort, "direction": "desc", "per_page": ISSUES_PER_PAGE}
+        if since:
+            query["since"] = since
+        # By number: an issue created while reading moves others to the next page.
+        found: Dict[int, Dict[str, Any]] = {}
+        page = 1
+        while True:
+            items = self._make_request(
+                f"/repos/{owner}/{repo}/issues?{urllib.parse.urlencode({**query, 'page': page})}", token=token
+            )
+            for item in items:
+                if "pull_request" not in item:
+                    found.setdefault(item["number"], self._issue(item))
+            if len(items) < ISSUES_PER_PAGE or (limit is not None and len(found) >= limit):
+                return list(found.values())[:limit]
+            page += 1
+
+    def close_issue(self, repo_url: str, token: str, number: int, reason: str = "not_planned") -> Dict[str, Any]:
+        """Close an issue as not_planned or completed."""
+        owner, repo = self.parse_repo_url(repo_url)
+        return self._issue(
+            self._make_request(
+                f"/repos/{owner}/{repo}/issues/{int(number)}",
+                token=token,
+                method="PATCH",
+                payload={"state": "closed", "state_reason": reason},
+            )
+        )
+
+    def is_public(self, repo_url: str, token: str) -> bool:
+        """Whether anyone can read the repository; also True if GitHub does not say."""
+        owner, repo = self.parse_repo_url(repo_url)
+        return self._make_request(f"/repos/{owner}/{repo}", token=token).get("private") is not True
+
+    @staticmethod
+    def _issue(issue: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "number": issue["number"],
+            "html_url": issue.get("html_url"),
+            "title": issue.get("title") or "",
+            "body": issue.get("body") or "",
+            "state": issue.get("state"),
+            "created_by_app": (issue.get("performed_via_github_app") or {}).get("id"),
         }
 
     def find_pull_request(self, repo_url: str, token: str, head_branch: str) -> Optional[Dict[str, Any]]:

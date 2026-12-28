@@ -41,6 +41,8 @@ class HaivenLogger:
     def warn(self, message, extra=None):
         self.logger.warning(message, extra=extra)
 
+    warning = warn
+
     @staticmethod
     def get():
         if HaivenLogger.__instance is None:

@@ -5,6 +5,9 @@ from typing import Any, Callable, Dict, Optional, Tuple
 from llms.sandbox.base import CommandResult, SandboxInstance, SandboxStrategy
 
 
+BASIC_PLAN_SECONDS = 3600
+
+
 class E2BSandboxInstance(SandboxInstance):
     """SandboxInstance implementation backed by an E2B cloud microVM."""
 
@@ -40,7 +43,14 @@ class E2BSandboxInstance(SandboxInstance):
         if on_stderr is not None:
             kwargs["on_stderr"] = on_stderr
 
-        res = self._sandbox.commands.run(command, **kwargs)
+        from e2b import CommandExitException
+
+        try:
+            res = self._sandbox.commands.run(command, **kwargs)
+        except CommandExitException as failed:
+            # The SDK raises when a command exits non-zero. That is a result, not a
+            # sandbox failure; timeouts and connection errors still raise.
+            res = failed
         if background or res is None:
             return CommandResult(exit_code=0, stdout="", stderr="")
 
@@ -98,10 +108,16 @@ class E2BSandboxStrategy(SandboxStrategy):
             raise ValueError("E2B API key is not configured.")
         from e2b import Sandbox
 
-        raw_sandbox = Sandbox.create(
-            api_key=api_key,
-            timeout=timeout_seconds,
-            request_timeout=0,
-        )
+        def create(seconds: int):
+            return Sandbox.create(api_key=api_key, timeout=seconds, request_timeout=0)
+
+        try:
+            raw_sandbox = create(timeout_seconds)
+        except Exception as error:
+            # E2B's basic plan refuses more than an hour; less time is better than none.
+            too_long = "timeout cannot be greater" in str(error).lower()
+            if not too_long or timeout_seconds <= BASIC_PLAN_SECONDS:
+                raise
+            raw_sandbox = create(BASIC_PLAN_SECONDS)
         return E2BSandboxInstance(raw_sandbox)
 
